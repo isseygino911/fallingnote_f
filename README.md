@@ -6,8 +6,26 @@ progress on screen), draws every page with Verovio, plays the original
 recording, highlights the notes sounding now and scrolls to keep them in view.
 Speed, seek, tap a note to jump there, Remake score, PDF download (A4, 300 dpi), and a back button to the player.
 
-Opened from the player's "Sheet music" button, at `#/song/<id>`. Talks only to
-the sheet backend's `/api/sheets/…`.
+Opened from the player's "Sheet music" button, at `#/song/<id>`. Talks to the
+sheet backend's `/api/sheets/…`.
+
+## Transpose a sheet
+
+`#/transpose` (the "Transpose a sheet" link in the main library and on this app's
+empty page) changes the key of a sheet you upload and downloads it as a PDF. Nothing
+is stored and there is no audio.
+
+- Add a `.musicxml`/`.xml` file (read in the browser), an `.mxl`, a `.mid`/`.midi`
+  (becomes a two-staff piano score), a `.pdf`, or pictures (`.png`, `.jpg`). The
+  last three are read by Audiveris on the backend, which takes seconds to minutes;
+  Cancel stops it. Several pictures are the pages of one sheet, in the order added
+  (they are joined into a PDF of 300 dpi pages, never scaled).
+- The page shows the key it found. Correct it with From, pick To, or step in
+  semitones; Nearest, Up and Down choose the octave. Edit the title if you like.
+- The preview redraws in the new key. Download PDF (A4) or MEI (MuseScore 4.2+ opens
+  it; Verovio cannot write MusicXML).
+
+Needs the backend's `POST /api/convert` for everything except MusicXML.
 
 `src/clock/` is a trimmed copy of the main frontend's `src/clock/` (no loop).
 
@@ -37,7 +55,8 @@ own file in `dist/assets/` and is downloaded only once a score is ready.
 
 ## The button in the main frontend
 
-The player's "Sheet music" button opens `<sheet url>#/song/<id>` in the same tab.
+The player's "Sheet music" button opens `<sheet url>#/song/<id>` in the same tab, and
+the library's "Transpose a sheet" link opens `<sheet url>#/transpose`.
 The sheet page's back button returns to `<player url>#/song/<id>`; the player
 URL defaults to this host on port 5173 and is set with `VITE_PLAYER_URL` (with
 its trailing slash) when building this app.

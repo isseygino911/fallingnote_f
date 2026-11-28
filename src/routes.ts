@@ -18,3 +18,7 @@ export function songIdFromHash(hash: string): string | null {
     return null;
   }
 }
+
+export const TRANSPOSE_HREF = '#/transpose';
+
+export const isTransposeHash = (hash: string): boolean => hash === TRANSPOSE_HREF;

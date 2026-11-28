@@ -3,13 +3,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { VerovioToolkit } from 'verovio/esm';
 import type { Clock } from './clock/clock.ts';
 import type { Anchor, Hold } from './timemap.ts';
+import { stackPages } from './pages.ts';
 import { entryIndexAt, holds, quarterToSeconds, secondsToQuarter } from './timemap.ts';
 
-/** Verovio's zoom in percent; 50 draws a staff about as tall as a printed one on an iPad. */
-const SCALE = 50;
-/** Page height over width: A4. */
-const PAGE_RATIO = 297 / 210;
-const RESIZE_MS = 200;
 /** How far down the view the current system is put, as a share of the view's height. */
 const SCROLL_LEAD = 0.15;
 
@@ -63,41 +59,14 @@ export function Score({ toolkit, anchors, clock }: Props) {
   useEffect(() => {
     const view = scroller.current!;
     const host = pages.current!;
-    let width = 0;
     // null: nothing is highlighted in the pages as they are now
     let shownIndex: number | null = null;
     let shown: Element[] = [];
     let system: Element | null = null;
 
-    const layout = () => {
-      // Safari on iPad changes the height alone whenever its toolbar hides; that needs no new layout
-      if (host.clientWidth === width) return;
-      width = host.clientWidth;
-      // with svgViewBox, a page this wide in Verovio units is exactly `width` CSS pixels wide
-      const pageWidth = Math.round((width * 100) / SCALE);
-      toolkit.setOptions({
-        scale: SCALE,
-        pageWidth,
-        pageHeight: Math.round(pageWidth * PAGE_RATIO),
-        adjustPageHeight: true,
-        svgViewBox: true,
-        footer: 'none',
-      });
-      toolkit.redoLayout();
-      host.innerHTML = Array.from(
-        { length: toolkit.getPageCount() },
-        (_, page) => `<div class="page">${toolkit.renderToSVG(page + 1)}</div>`,
-      ).join('');
+    const stopLayout = stackPages(host, toolkit, () => {
       shownIndex = null;
-    };
-
-    layout();
-    let timer: number | undefined;
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timer);
-      timer = window.setTimeout(layout, RESIZE_MS);
     });
-    observer.observe(host);
 
     let raf = requestAnimationFrame(function frame() {
       const now = clock.now();
@@ -121,8 +90,7 @@ export function Score({ toolkit, anchors, clock }: Props) {
 
     return () => {
       cancelAnimationFrame(raf);
-      observer.disconnect();
-      clearTimeout(timer);
+      stopLayout();
     };
   }, [toolkit, anchors, clock, timeline]);
 

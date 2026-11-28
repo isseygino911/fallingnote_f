@@ -6,6 +6,7 @@ import { SPEEDS } from './clock/clock.ts';
 import { downloadPdf } from './pdf.ts';
 import { Remake } from './Remake.tsx';
 import { playerHref } from './routes.ts';
+import { SaveButton } from './SaveButton.tsx';
 import { Score } from './Score.tsx';
 import { SeekBar } from './SeekBar.tsx';
 import type { Anchor } from './timemap.ts';
@@ -67,32 +68,6 @@ export function ScoreView({ songId, title, onRemade }: Props) {
   );
 }
 
-function PdfButton({ save }: { save: () => Promise<void> }) {
-  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
-  return (
-    <>
-      <button
-        type="button"
-        disabled={state === 'busy'}
-        onClick={() => {
-          setState('busy');
-          save().then(
-            () => setState('idle'),
-            () => setState('failed'),
-          );
-        }}
-      >
-        {state === 'busy' ? 'Making PDF…' : 'Download PDF'}
-      </button>
-      {state === 'failed' && (
-        <p className="error" role="alert">
-          Could not make the PDF.
-        </p>
-      )}
-    </>
-  );
-}
-
 function Playback({ songId, title, score, onRemade }: Props & { score: LoadedScore }) {
   const [clock, setClock] = useState<AudioClock | null>(null);
   // the clock owns play state and the recording's length; it asks for a re-render when either changes
@@ -150,7 +125,7 @@ function Playback({ songId, title, score, onRemade }: Props & { score: LoadedSco
           ))}
         </select>
 
-        <PdfButton save={() => score.savePdf(title)} />
+        <SaveButton kind="PDF" save={() => score.savePdf(title)} />
         <Remake songId={songId} onRemade={onRemade} />
         {clock.failed() && (
           <p className="error" role="alert">

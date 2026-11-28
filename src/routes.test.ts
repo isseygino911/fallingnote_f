@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { songIdFromHash } from './routes.ts';
+import { TRANSPOSE_HREF, isTransposeHash, songIdFromHash } from './routes.ts';
 
 describe('songIdFromHash', () => {
   it('reads the song id out of a song link', () => {
@@ -16,5 +16,22 @@ describe('songIdFromHash', () => {
   it('names no song for a malformed escape', () => {
     expect(songIdFromHash('#/song/%')).toBeNull();
     expect(songIdFromHash('#/song/abc%E0%A4%A')).toBeNull();
+  });
+});
+
+describe('isTransposeHash', () => {
+  it('is the transpose page link', () => {
+    expect(TRANSPOSE_HREF).toBe('#/transpose');
+    expect(isTransposeHash(TRANSPOSE_HREF)).toBe(true);
+  });
+
+  it('is true for exactly #/transpose', () => {
+    expect(isTransposeHash('#/transpose/')).toBe(false);
+    expect(isTransposeHash('#/transpose/x')).toBe(false);
+    expect(isTransposeHash('#/transposer')).toBe(false);
+    expect(isTransposeHash('#/Transpose')).toBe(false);
+    expect(isTransposeHash('/transpose')).toBe(false);
+    expect(isTransposeHash('')).toBe(false);
+    expect(isTransposeHash('#/song/abc123')).toBe(false);
   });
 });

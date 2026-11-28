@@ -19,3 +19,27 @@ export function loadVerovio(): Promise<() => VerovioToolkit> {
     });
   return loading;
 }
+
+/** Verovio options a caller may add to the ones a view sets itself. */
+export interface ScoreOptions {
+  /** an interval name such as "-P4" or "A1" */
+  transpose?: string;
+}
+
+/**
+ * A toolkit with the score loaded. The options go in first because Verovio reads `transpose` only
+ * while loading. The caller destroys the toolkit.
+ */
+export function openScore(
+  createToolkit: () => VerovioToolkit,
+  musicXml: string,
+  options: object = {},
+): VerovioToolkit {
+  const toolkit = createToolkit();
+  toolkit.setOptions(options);
+  if (!toolkit.loadData(musicXml)) {
+    toolkit.destroy();
+    throw new Error('the MusicXML could not be read');
+  }
+  return toolkit;
+}

@@ -1,4 +1,6 @@
 import type { VerovioToolkit } from 'verovio/esm';
+import type { ScoreOptions } from './verovio.ts';
+import { openScore } from './verovio.ts';
 
 /** A4 in millimetres. Verovio measures a page in tenths of one. */
 const PAGE = { width: 210, height: 297 };
@@ -10,14 +12,22 @@ const JPEG_QUALITY = 0.92;
  * Lays the score out on A4 pages and saves it as `<title>.pdf`. It gets a toolkit of its own, so
  * the pages on screen keep their layout. Each page goes in as a picture drawn by the browser: the
  * fonts a PDF library has cannot write every title, nor the note in a tempo mark. The PDF library
- * is downloaded on first use.
+ * is downloaded on first use. `options` are more Verovio options, such as `transpose`.
  */
-export async function downloadPdf(createToolkit: () => VerovioToolkit, musicXml: string, title: string): Promise<void> {
+export async function downloadPdf(
+  createToolkit: () => VerovioToolkit,
+  musicXml: string,
+  title: string,
+  options: ScoreOptions = {},
+): Promise<void> {
   const { jsPDF } = await import('jspdf');
-  const toolkit = createToolkit();
+  const toolkit = openScore(createToolkit, musicXml, {
+    pageWidth: PAGE.width * 10,
+    pageHeight: PAGE.height * 10,
+    footer: 'none',
+    ...options,
+  });
   try {
-    toolkit.setOptions({ pageWidth: PAGE.width * 10, pageHeight: PAGE.height * 10, footer: 'none' });
-    if (!toolkit.loadData(musicXml)) throw new Error('the MusicXML could not be read');
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(PAGE.width * PIXELS_PER_MM);
     canvas.height = Math.round(PAGE.height * PIXELS_PER_MM);
