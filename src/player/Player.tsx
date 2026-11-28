@@ -32,6 +32,13 @@ function downloadMidi(title: string, notes: NotesFile['notes'], offset: number) 
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** The song's page in the sheet music app, which runs next to this one on its own port. */
+function sheetHref(songId: string) {
+  const sheetUrl: string =
+    import.meta.env.VITE_SHEET_URL ?? `${location.protocol}//${location.hostname}:3011/`;
+  return `${sheetUrl}#/song/${songId}`;
+}
+
 export function Player({ songId }: { songId: string }) {
   const [meta, setMeta] = useState<SongMeta | null>(null);
   const [song, setSong] = useState<NotesFile | null>(null);
@@ -225,6 +232,9 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
         <button type="button" onClick={() => downloadMidi(meta.title, song.notes, transpose)}>
           MIDI
         </button>
+        <a className="button" href={sheetHref(meta.id)} target="_blank" rel="noopener noreferrer">
+          Sheet music
+        </a>
 
         <ul className="legend" aria-label="Note colours">
           <li>
