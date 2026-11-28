@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { NO_SONG, songIdFromHash } from './routes.ts';
+import { NO_SONG, playerHref, songIdFromHash } from './routes.ts';
 import { Sheet } from './Sheet.tsx';
 
 function subscribeToHash(onChange: () => void) {
@@ -13,6 +13,9 @@ export function App() {
   return (
     <main className="notice">
       <p>{NO_SONG}</p>
+      <a className="button" href={playerHref()}>
+        Open the player
+      </a>
     </main>
   );
 }

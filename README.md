@@ -4,7 +4,7 @@ Shows a song from the falling-note player as a two-staff piano score. It asks
 the sheet backend to make the score (about half a minute the first time, with
 progress on screen), draws every page with Verovio, plays the original
 recording, highlights the notes sounding now and scrolls to keep them in view.
-Speed, seek, tap a note to jump there, Remake score, and MusicXML download.
+Speed, seek, tap a note to jump there, Remake score, PDF download (A4, 300 dpi), and a back button to the player.
 
 Opened from the player's "Sheet music" button, at `#/song/<id>`. Talks only to
 the sheet backend's `/api/sheets/…`.
@@ -37,7 +37,10 @@ own file in `dist/assets/` and is downloaded only once a score is ready.
 
 ## The button in the main frontend
 
-The player's "Sheet music" button opens `<sheet url>#/song/<id>` in a new tab.
+The player's "Sheet music" button opens `<sheet url>#/song/<id>` in the same tab.
+The sheet page's back button returns to `<player url>#/song/<id>`; the player
+URL defaults to this host on port 5173 and is set with `VITE_PLAYER_URL` (with
+its trailing slash) when building this app.
 The sheet URL defaults to port 3011 on the host the player was opened from. To
 point it elsewhere, set `VITE_SHEET_URL` (with its trailing slash) when
 building or running the main frontend, for example in `frontend/.env`:

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SheetStatus } from './api.ts';
 import { HttpError, getSheet, startSheet } from './api.ts';
-import { NO_SONG } from './routes.ts';
+import { NO_SONG, playerHref } from './routes.ts';
 import { ScoreView } from './ScoreView.tsx';
 
 const POLL_MS = 1000;
@@ -44,6 +44,9 @@ export function Sheet({ songId }: { songId: string }) {
     return (
       <main className="notice">
         <p>{notice}</p>
+        <a className="button" href={playerHref()}>
+          Open the player
+        </a>
       </main>
     );
   }
@@ -58,6 +61,9 @@ export function Sheet({ songId }: { songId: string }) {
         <button type="button" className="primary" onClick={startAgain}>
           Try again
         </button>
+        <a className="button" href={playerHref(songId)}>
+          Back to the player
+        </a>
       </main>
     );
   }
@@ -71,6 +77,9 @@ export function Sheet({ songId }: { songId: string }) {
             : 'Making the score. This takes about half a minute…'}
       </p>
       <progress aria-label="Making the score" />
+      <a className="button" href={playerHref(songId)}>
+        Back to the player
+      </a>
     </main>
   );
 }

@@ -1,9 +1,11 @@
 import { useEffect, useReducer, useState } from 'react';
 import type { VerovioToolkit } from 'verovio/esm';
-import { audioUrl, getScore, getTimemap, scoreUrl } from './api.ts';
+import { audioUrl, getScore, getTimemap } from './api.ts';
 import { AudioClock } from './clock/audioClock.ts';
 import { SPEEDS } from './clock/clock.ts';
+import { downloadPdf } from './pdf.ts';
 import { Remake } from './Remake.tsx';
+import { playerHref } from './routes.ts';
 import { Score } from './Score.tsx';
 import { SeekBar } from './SeekBar.tsx';
 import type { Anchor } from './timemap.ts';
@@ -13,6 +15,8 @@ interface LoadedScore {
   /** has the MusicXML loaded */
   toolkit: VerovioToolkit;
   anchors: Anchor[];
+  /** makes the PDF, which is laid out apart from the pages on screen */
+  savePdf: (title: string) => Promise<void>;
 }
 
 interface Props {
@@ -34,7 +38,7 @@ export function ScoreView({ songId, title, onRemade }: Props) {
         if (cancelled) return;
         toolkit = createToolkit();
         if (!toolkit.loadData(musicXml)) throw new Error('the MusicXML could not be read');
-        setScore({ toolkit, anchors });
+        setScore({ toolkit, anchors, savePdf: (title) => downloadPdf(createToolkit, musicXml, title) });
       })
       .catch((reason: Error) => {
         if (!cancelled) setError(reason.message);
@@ -63,6 +67,32 @@ export function ScoreView({ songId, title, onRemade }: Props) {
   );
 }
 
+function PdfButton({ save }: { save: () => Promise<void> }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  return (
+    <>
+      <button
+        type="button"
+        disabled={state === 'busy'}
+        onClick={() => {
+          setState('busy');
+          save().then(
+            () => setState('idle'),
+            () => setState('failed'),
+          );
+        }}
+      >
+        {state === 'busy' ? 'Making PDF…' : 'Download PDF'}
+      </button>
+      {state === 'failed' && (
+        <p className="error" role="alert">
+          Could not make the PDF.
+        </p>
+      )}
+    </>
+  );
+}
+
 function Playback({ songId, title, score, onRemade }: Props & { score: LoadedScore }) {
   const [clock, setClock] = useState<AudioClock | null>(null);
   // the clock owns play state and the recording's length; it asks for a re-render when either changes
@@ -84,6 +114,11 @@ function Playback({ songId, title, score, onRemade }: Props & { score: LoadedSco
   return (
     <div className="sheet">
       <header className="bar">
+        <a className="button" href={playerHref(songId)} aria-label="Back to the player">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </a>
         <h1 className="song-title">{title}</h1>
 
         <button
@@ -115,9 +150,7 @@ function Playback({ songId, title, score, onRemade }: Props & { score: LoadedSco
           ))}
         </select>
 
-        <a className="button" href={scoreUrl(songId)} download={`${title}.musicxml`}>
-          Download MusicXML
-        </a>
+        <PdfButton save={() => score.savePdf(title)} />
         <Remake songId={songId} onRemade={onRemade} />
         {clock.failed() && (
           <p className="error" role="alert">

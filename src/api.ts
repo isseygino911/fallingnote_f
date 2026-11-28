@@ -17,7 +17,6 @@ export class HttpError extends Error {
 }
 
 const sheetUrl = (id: string, suffix = '') => `/api/sheets/${encodeURIComponent(id)}${suffix}`;
-export const scoreUrl = (id: string) => sheetUrl(id, '/score');
 export const audioUrl = (id: string) => sheetUrl(id, '/audio');
 
 async function request(url: string, method = 'GET'): Promise<Response> {
@@ -35,5 +34,5 @@ const json = <T>(res: Response): Promise<T> => res.json();
 export const startSheet = (id: string) => request(sheetUrl(id), 'POST').then(json<SheetStatus>);
 export const getSheet = (id: string) => request(sheetUrl(id)).then(json<SheetStatus>);
 export const deleteSheet = (id: string) => request(sheetUrl(id), 'DELETE');
-export const getScore = (id: string) => request(scoreUrl(id)).then((res) => res.text());
+export const getScore = (id: string) => request(sheetUrl(id, '/score')).then((res) => res.text());
 export const getTimemap = (id: string) => request(sheetUrl(id, '/timemap')).then(json<Anchor[]>);
