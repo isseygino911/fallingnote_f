@@ -63,7 +63,7 @@ export function Library() {
 
   return (
     <main className="library">
-      <h1>Falling Notes</h1>
+      <h1>I MADE THIS CAUSE I REFUSED TO PAY!!!!</h1>
 
       <section
         className={dragging ? 'add dragging' : 'add'}
