@@ -304,6 +304,10 @@ a.song-main:hover .song-name {
   }
 }
 
+.library > .button {
+  margin-top: 20px;
+}
+
 .library footer {
   margin-top: 36px;
   color: var(--muted);

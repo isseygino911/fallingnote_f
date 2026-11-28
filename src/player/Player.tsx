@@ -6,7 +6,7 @@ import type { LoopPoints } from '../clock/clock.ts';
 import { SPEEDS, loopFromPoints, setLoopPoint } from '../clock/clock.ts';
 import { PlayerClock } from '../clock/playerClock.ts';
 import { formatTime } from '../format.ts';
-import { LIBRARY_HREF } from '../routes.ts';
+import { LIBRARY_HREF, sheetHref } from '../routes.ts';
 import { KeyEditor } from './KeyEditor.tsx';
 import { NoteCanvas } from './NoteCanvas.tsx';
 import { HAND_COLOR } from './handColors.ts';
@@ -30,13 +30,6 @@ function downloadMidi(title: string, notes: NotesFile['notes'], offset: number) 
   link.click();
   // Safari can drop a download whose URL is revoked in the same task as the click
   setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-/** The song's page in the sheet music app, which runs next to this one on its own port. */
-function sheetHref(songId: string) {
-  const sheetUrl: string =
-    import.meta.env.VITE_SHEET_URL ?? `${location.protocol}//${location.hostname}:3011/`;
-  return `${sheetUrl}#/song/${songId}`;
 }
 
 export function Player({ songId }: { songId: string }) {
@@ -232,7 +225,7 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
         <button type="button" onClick={() => downloadMidi(meta.title, song.notes, transpose)}>
           MIDI
         </button>
-        <a className="button" href={sheetHref(meta.id)} target="_blank" rel="noopener noreferrer">
+        <a className="button" href={sheetHref(meta.id)}>
           Sheet music
         </a>
 
