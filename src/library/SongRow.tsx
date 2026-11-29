@@ -1,8 +1,10 @@
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { SongMeta } from '../shared/types.ts';
 import { deleteSong, updateSong } from '../api.ts';
 import { formatTime } from '../format.ts';
+import { Menu } from '../Menu.tsx';
 import { transposedKeyLabel } from '../player/transposeLabel.ts';
 import { songHref } from '../routes.ts';
 
@@ -34,14 +36,22 @@ export function SongRow({ song, onChange, onDelete }: Props) {
   const [title, setTitle] = useState(song.title);
   const [error, setError] = useState<string | null>(null);
 
+  const row = useRef<HTMLLIElement>(null);
+
   const fail = (reason: Error) => setError(reason.message);
+
+  /** Back to the plain row. The control that had focus goes with its form, so focus moves to the menu that returns. */
+  const backToView = () => {
+    flushSync(() => setMode('view'));
+    row.current!.querySelector<HTMLElement>('.menu > summary')!.focus();
+  };
 
   const rename = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
     updateSong(song.id, { title: title.trim() }).then((updated) => {
       onChange(updated);
-      setMode('view');
+      backToView();
     }, fail);
   };
 
@@ -58,7 +68,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
   );
 
   return (
-    <li className={`song ${song.status}`}>
+    <li className={`song ${song.status}`} ref={row}>
       {mode === 'rename' ? (
         <form className="song-main" onSubmit={rename}>
           <input
@@ -70,7 +80,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
           <button type="submit" className="primary" disabled={!title.trim()}>
             Save
           </button>
-          <button type="button" onClick={() => setMode('view')}>
+          <button type="button" onClick={backToView}>
             Cancel
           </button>
         </form>
@@ -83,7 +93,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
       )}
 
       {mode === 'view' && (
-        <div className="song-actions">
+        <Menu label="…" ariaLabel={`Actions for ${song.title}`}>
           <button
             type="button"
             onClick={() => {
@@ -96,7 +106,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
           <button type="button" onClick={() => setMode('delete')}>
             Delete
           </button>
-        </div>
+        </Menu>
       )}
       {mode === 'delete' && (
         <div className="song-actions">
@@ -104,7 +114,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
           <button type="button" className="danger" onClick={remove}>
             Delete
           </button>
-          <button type="button" autoFocus onClick={() => setMode('view')}>
+          <button type="button" autoFocus onClick={backToView}>
             Keep
           </button>
         </div>

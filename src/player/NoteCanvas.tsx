@@ -52,8 +52,8 @@ export function NoteCanvas({ notes, clock, offset, showNames }: Props) {
   }, [notes, hands, clock, offset, showNames]);
 
   return (
-    <div className="stage">
+    <main className="stage">
       <canvas ref={canvasRef} role="img" aria-label="Falling notes over a piano keyboard" />
-    </div>
+    </main>
   );
 }

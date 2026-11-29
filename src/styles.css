@@ -140,29 +140,126 @@ svg.filled {
   color: var(--danger);
 }
 
+/* ---------- shared with sheet-frontend: this block is identical in both apps ---------- */
+
+.nav,
+.song-header,
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 8px;
+  padding: 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.brand::before {
+  content: '';
+  width: 10px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.song-title {
+  flex: 1 1 8ch;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.nav > a,
+.tabs > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+:is(.nav, .tabs) > a:hover {
+  color: var(--text);
+}
+
+:is(.nav, .tabs) > [aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+/* pushed to the end of its row, so the panel under it always has room to its left */
+.menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.menu > summary {
+  list-style: none;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu[open] > summary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.menu-items {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(320px, 100vw - 16px);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+/* ---------- end of the shared block ---------- */
+
 /* ---------- library ---------- */
 
 .library {
   max-width: 760px;
   margin: 0 auto;
-  padding: 28px 16px 40px;
+  /* room under the list for the last row's open menu, so it does not lengthen the page */
+  padding: 28px 16px 72px;
 }
 
 .library h1 {
   margin-bottom: 20px;
   font-size: 22px;
   letter-spacing: 0.02em;
-}
-
-.library h1::before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 22px;
-  margin-right: 10px;
-  border-radius: 3px;
-  background: var(--accent);
-  vertical-align: -4px;
 }
 
 .add {
@@ -218,8 +315,9 @@ svg.filled {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  /* a grid item: without this a long title widens the row instead of being cut short */
+  min-width: 0;
   padding: 8px 8px 8px 16px;
-  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface);
@@ -279,33 +377,30 @@ a.song-main:hover .song-name {
   flex-basis: 100%;
 }
 
-/* a song still being processed gets a moving stripe along its bottom edge */
+/* a song still being processed gets a moving stripe along its bottom edge,
+   kept between the rounded corners because the row cannot clip: its menu opens past it */
 .song:is(.queued, .downloading, .transcribing)::after {
   content: '';
   position: absolute;
+  right: 14px;
   bottom: 0;
-  left: 0;
-  width: 30%;
+  left: 14px;
   height: 2px;
-  background: var(--accent);
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 0 / 30% 100%;
   animation: working 1.4s ease-in-out infinite alternate;
 }
 
 @keyframes working {
   to {
-    transform: translateX(234%);
+    background-position: 100% 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .song::after {
-    width: 100%;
+  .song:is(.queued, .downloading, .transcribing)::after {
+    background-size: 100% 100%;
     animation: none;
   }
-}
-
-.library > .button {
-  margin-top: 20px;
 }
 
 .library footer {
@@ -317,9 +412,6 @@ a.song-main:hover .song-name {
 /* ---------- player ---------- */
 
 .notice {
-  display: grid;
-  gap: 16px;
-  justify-items: start;
   padding: 28px 16px;
 }
 
@@ -327,26 +419,6 @@ a.song-main:hover .song-name {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-}
-
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.song-title {
-  flex: 0 1 auto;
-  max-width: 20ch;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .group {
@@ -375,7 +447,7 @@ a.song-main:hover .song-name {
   position: relative;
 }
 
-/* fixed widths: no control may move when a loop point, the transpose label or the status text changes */
+/* fixed widths: no control may move when a loop point or the transpose label changes */
 .loop-point {
   width: 8ch;
   padding: 0 4px;
@@ -390,7 +462,7 @@ a.song-main:hover .song-name {
   display: flex;
   gap: 12px;
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
   color: var(--muted);
   font-size: 13px;
@@ -409,7 +481,7 @@ a.song-main:hover .song-name {
 }
 
 .sound-status {
-  width: 22ch;
+  padding: 4px;
   color: var(--muted);
   font-size: 13px;
 }

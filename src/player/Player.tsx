@@ -5,8 +5,11 @@ import { audioUrl, getNotes, getSong, updateSong } from '../api.ts';
 import type { LoopPoints } from '../clock/clock.ts';
 import { SPEEDS, loopFromPoints, setLoopPoint } from '../clock/clock.ts';
 import { PlayerClock } from '../clock/playerClock.ts';
+import { AppNav } from '../AppNav.tsx';
 import { formatTime } from '../format.ts';
-import { LIBRARY_HREF, sheetHref } from '../routes.ts';
+import { Menu } from '../Menu.tsx';
+import { sheetHref, timeFromHash } from '../routes.ts';
+import { SongHeader } from '../SongHeader.tsx';
 import { KeyEditor } from './KeyEditor.tsx';
 import { NoteCanvas } from './NoteCanvas.tsx';
 import { HAND_COLOR } from './handColors.ts';
@@ -56,12 +59,12 @@ export function Player({ songId }: { songId: string }) {
 
   if (meta && song) return <PlayerView meta={meta} song={song} onMeta={setMeta} />;
   return (
-    <main className="notice">
-      {error ? <p role="alert">Could not open this song: {error}</p> : <p>Loading song…</p>}
-      <a className="button" href={LIBRARY_HREF}>
-        Back to library
-      </a>
-    </main>
+    <>
+      <AppNav current={null} />
+      <main className="notice">
+        {error ? <p role="alert">Could not open this song: {error}</p> : <p>Loading song…</p>}
+      </main>
+    </>
   );
 }
 
@@ -85,6 +88,8 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
 
   useEffect(() => {
     const created = new PlayerClock(audioUrl(meta.id), song, meta.transpose ?? 0, rerender);
+    // a link from the sheet music carries the position it was left at
+    created.seek(Math.min(timeFromHash(location.hash), song.duration));
     setClock(created);
     return () => created.dispose();
     // meta.transpose is only where the song starts; later steps go to the clock directly
@@ -128,14 +133,13 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
 
   return (
     <div className="player">
-      <header className="bar">
-        <a className="button" href={LIBRARY_HREF} aria-label="Back to library">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </a>
-        <h1 className="song-title">{meta.title}</h1>
+      <SongHeader
+        title={meta.title}
+        current="notes"
+        otherHref={() => sheetHref(meta.id, clock.now())}
+      />
 
+      <div className="bar">
         <button
           type="button"
           className="primary"
@@ -222,27 +226,29 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
         <button type="button" aria-pressed={showNames} onClick={() => setShowNames(!showNames)}>
           Note names
         </button>
-        <button type="button" onClick={() => downloadMidi(meta.title, song.notes, transpose)}>
-          MIDI
-        </button>
-        <a className="button" href={sheetHref(meta.id)}>
-          Sheet music
-        </a>
 
-        <ul className="legend" aria-label="Note colours">
-          <li>
-            <span className="swatch" style={{ background: HAND_COLOR.L.note }} />
-            Left
-          </li>
-          <li>
-            <span className="swatch" style={{ background: HAND_COLOR.R.note }} />
-            Right
-          </li>
-        </ul>
-
-        <p className="sound-status" role="status">
-          {sampleState ? SOUND_STATUS[sampleState] : 'Original recording'}
-        </p>
+        <Menu label="More">
+          <button
+            type="button"
+            data-closes
+            onClick={() => downloadMidi(meta.title, song.notes, transpose)}
+          >
+            Download MIDI
+          </button>
+          <ul className="legend" aria-label="Note colours">
+            <li>
+              <span className="swatch" style={{ background: HAND_COLOR.L.note }} />
+              Left
+            </li>
+            <li>
+              <span className="swatch" style={{ background: HAND_COLOR.R.note }} />
+              Right
+            </li>
+          </ul>
+          <p className="sound-status" role="status">
+            {sampleState ? SOUND_STATUS[sampleState] : 'Original recording'}
+          </p>
+        </Menu>
 
         {editingKey && (
           <KeyEditor
@@ -251,12 +257,18 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
             onChange={saveKey}
           />
         )}
+        {/* the status in More is out of sight while the menu is closed, and Play does nothing without samples */}
+        {sampleState === 'error' && (
+          <p className="error" role="alert">
+            {SOUND_STATUS.error}
+          </p>
+        )}
         {saveError && (
           <p className="error" role="alert">
             {saveError}
           </p>
         )}
-      </header>
+      </div>
 
       <NoteCanvas notes={song.notes} clock={clock} offset={transpose} showNames={showNames} />
     </div>

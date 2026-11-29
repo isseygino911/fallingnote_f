@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { AppNav } from './AppNav.tsx';
 import { Library } from './library/Library.tsx';
 import { Player } from './player/Player.tsx';
 import { songIdFromHash } from './routes.ts';
@@ -10,5 +11,11 @@ function subscribeToHash(onChange: () => void) {
 
 export function App() {
   const songId = useSyncExternalStore(subscribeToHash, () => songIdFromHash(window.location.hash));
-  return songId ? <Player key={songId} songId={songId} /> : <Library />;
+  if (songId) return <Player key={songId} songId={songId} />;
+  return (
+    <>
+      <AppNav current="songs" />
+      <Library />
+    </>
+  );
 }

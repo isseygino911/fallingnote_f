@@ -2,7 +2,6 @@ import type { DragEvent, FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import type { SongMeta } from '../shared/types.ts';
 import { addSongFromFile, addSongFromUrl, getSong, listSongs } from '../api.ts';
-import { transposeSheetHref } from '../routes.ts';
 import { SongRow } from './SongRow.tsx';
 
 const POLL_MS = 1500;
@@ -64,7 +63,7 @@ export function Library() {
 
   return (
     <main className="library">
-      <h1>I MADE THIS CAUSE I REFUSED TO PAY!!!!</h1>
+      <h1>Songs</h1>
 
       <section
         className={dragging ? 'add dragging' : 'add'}
@@ -125,10 +124,6 @@ export function Library() {
           ))}
         </ul>
       )}
-
-      <a className="button" href={transposeSheetHref()}>
-        Transpose a sheet
-      </a>
 
       <footer>Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0.</footer>
     </main>
