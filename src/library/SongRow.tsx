@@ -85,7 +85,7 @@ export function SongRow({ song, onChange, onDelete }: Props) {
             Cancel
           </button>
         </form>
-      ) : song.status === 'ready' ? (
+      ) : song.status !== 'error' ? (
         <Link className="song-main" href={songPath(song.id)}>
           {summary}
         </Link>

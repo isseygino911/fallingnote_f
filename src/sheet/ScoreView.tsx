@@ -4,6 +4,7 @@ import { getScore, getTimemap } from '../api/sheets.ts';
 import { audioUrl } from '../api/songs.ts';
 import { AudioClock } from '../clock/audioClock.ts';
 import { SPEEDS } from '../clock/clock.ts';
+import { StaffRingLoader } from '../loaders/Loader.tsx';
 import { Menu } from '../Menu.tsx';
 import { songPath } from '../routes.ts';
 import { SeekBar } from '../SeekBar.tsx';
@@ -58,23 +59,22 @@ export function ScoreView({ songId, title, startAt, onRemade }: Props) {
   }, [songId]);
 
   if (score) return <Playback songId={songId} title={title} startAt={startAt} score={score} onRemade={onRemade} />;
+  if (!error) {
+    // the page Sheet showed while the score was made, carried on until it can be drawn
+    return (
+      <SheetNotice songId={songId} title={title} time={startAt} layout="loading">
+        <StaffRingLoader progress={1} status="Drawing the score" />
+      </SheetNotice>
+    );
+  }
   return (
     <SheetNotice songId={songId} title={title} time={startAt}>
-      {error ? (
-        <>
-          <p role="alert">Could not show the score: {error}</p>
-          <Remake songId={songId} onRemade={onRemade} onError={setRemakeError} />
-          {remakeError && (
-            <p className="error" role="alert">
-              {remakeError}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p role="status">Loading the score…</p>
-          <progress aria-label="Loading the score" />
-        </>
+      <p role="alert">Could not show the score: {error}</p>
+      <Remake songId={songId} onRemade={onRemade} onError={setRemakeError} />
+      {remakeError && (
+        <p className="error" role="alert">
+          {remakeError}
+        </p>
       )}
     </SheetNotice>
   );

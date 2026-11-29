@@ -7,8 +7,10 @@ import { SPEEDS, loopFromPoints, setLoopPoint } from '../clock/clock.ts';
 import { PlayerClock } from '../clock/playerClock.ts';
 import { AppNav } from '../AppNav.tsx';
 import { formatTime } from '../format.ts';
+import { KeyboardLoader } from '../loaders/Loader.tsx';
 import { Menu } from '../Menu.tsx';
-import { sheetPath, timeFromSearch } from '../routes.ts';
+import { Link } from '../router.ts';
+import { LIBRARY_PATH, sheetPath, timeFromSearch } from '../routes.ts';
 import { SeekBar } from '../SeekBar.tsx';
 import { SongHeader } from '../SongHeader.tsx';
 import { KeyEditor } from './KeyEditor.tsx';
@@ -16,6 +18,15 @@ import { NoteCanvas } from './NoteCanvas.tsx';
 import { HAND_COLOR } from './handColors.ts';
 import { latestSaver } from './latestSaver.ts';
 import { MAX_TRANSPOSE, MIN_TRANSPOSE, midiFilename, transposeLabel } from './transposeLabel.ts';
+
+const POLL_MS = 1000;
+
+/** what the backend is doing with a song that is not ready yet */
+const MAKING = {
+  queued: 'Waiting for another song',
+  downloading: 'Downloading audio',
+  transcribing: 'Transcribing notes',
+};
 
 const SOUND_STATUS = {
   loading: 'Loading piano…',
@@ -35,6 +46,7 @@ function downloadMidi(title: string, notes: NotesFile['notes'], offset: number) 
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** Follows a song until it is made, then plays it. */
 export function Player({ songId }: { songId: string }) {
   const [meta, setMeta] = useState<SongMeta | null>(null);
   const [song, setSong] = useState<NotesFile | null>(null);
@@ -42,27 +54,66 @@ export function Player({ songId }: { songId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getSong(songId), getNotes(songId)]).then(
-      ([loadedMeta, loadedSong]) => {
-        if (cancelled) return;
-        setMeta(loadedMeta);
-        setSong(loadedSong);
-      },
-      (reason: Error) => {
-        if (!cancelled) setError(reason.message);
-      },
-    );
+    let timer: number | undefined;
+    const fail = (reason: Error) => {
+      if (!cancelled) setError(`Could not open this song: ${reason.message}`);
+    };
+    // only once the song has been seen: a poll that fails is retried on the next tick
+    const poll = () => {
+      if (cancelled) return;
+      timer = window.setTimeout(() => getSong(songId).then(follow, poll), POLL_MS);
+    };
+    const follow = (next: SongMeta) => {
+      if (cancelled) return;
+      setMeta(next);
+      if (next.status === 'error') {
+        setError(`Could not make this song: ${next.error ?? 'unknown error'}`);
+      } else if (next.status === 'ready') {
+        getNotes(songId).then((notes) => {
+          if (!cancelled) setSong(notes);
+        }, fail);
+      } else {
+        poll();
+      }
+    };
+    getSong(songId).then(follow, fail);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [songId]);
 
+  const back = (
+    <Link className="button" href={LIBRARY_PATH}>
+      Back to songs
+    </Link>
+  );
+
+  if (error) {
+    return (
+      <>
+        <AppNav current={null} />
+        <main className="notice">
+          <p role="alert">{error}</p>
+          {back}
+        </main>
+      </>
+    );
+  }
   if (meta && song) return <PlayerView meta={meta} song={song} onMeta={setMeta} />;
+  if (meta && meta.status !== 'ready' && meta.status !== 'error') {
+    return (
+      <main className="loading">
+        <KeyboardLoader progress={meta.progress ?? 0} status={MAKING[meta.status]} />
+        {back}
+      </main>
+    );
+  }
   return (
     <>
       <AppNav current={null} />
       <main className="notice">
-        {error ? <p role="alert">Could not open this song: {error}</p> : <p>Loading song…</p>}
+        <p>Loading song…</p>
       </main>
     </>
   );

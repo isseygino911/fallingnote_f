@@ -3,6 +3,7 @@ import { HttpError } from '../api/base.ts';
 import type { SheetStatus } from '../api/sheets.ts';
 import { getSheet, startSheet } from '../api/sheets.ts';
 import { AppNav } from '../AppNav.tsx';
+import { StaffRingLoader } from '../loaders/Loader.tsx';
 import { NO_SONG, timeFromSearch } from '../routes.ts';
 import { ScoreView } from './ScoreView.tsx';
 import { SheetNotice } from './SheetNotice.tsx';
@@ -74,15 +75,11 @@ export function Sheet({ songId }: { songId: string }) {
     );
   }
   return (
-    <SheetNotice songId={songId} title={sheet?.title} time={startAt}>
-      <p role="status">
-        {!sheet
-          ? 'Opening…'
-          : sheet.status === 'queued'
-            ? 'Waiting for another score to finish…'
-            : 'Making the score. This takes about half a minute…'}
-      </p>
-      <progress aria-label="Making the score" />
+    <SheetNotice songId={songId} title={sheet?.title} time={startAt} layout="loading">
+      <StaffRingLoader
+        progress={sheet?.progress ?? 0}
+        status={sheet?.status === 'queued' ? 'Waiting for another score' : 'Writing the score'}
+      />
     </SheetNotice>
   );
 }

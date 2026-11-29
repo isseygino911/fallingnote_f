@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { convertFile } from '../api/convert.ts';
+import { StaffRingLoader } from '../loaders/Loader.tsx';
 import { picturesToPdf } from './pictures.ts';
 import { Transposer } from './Transposer.tsx';
 
@@ -10,19 +11,25 @@ const MIDI = /\.midi?$/i;
 
 type Phase =
   | { step: 'choose' }
-  | { step: 'reading' }
+  | { step: 'reading'; progress: number }
   | { step: 'failed'; message: string }
   | { step: 'ready'; musicXml: string; title: string; fromMidi: boolean };
 
 const stemOf = (name: string) => name.replace(/\.[^.]*$/, '');
 
 /** The MusicXML of the files: read here for MusicXML, by the backend for anything else. */
-async function readSheet(files: File[], signal: AbortSignal): Promise<string> {
+async function readSheet(
+  files: File[],
+  signal: AbortSignal,
+  onProgress: (fraction: number) => void,
+): Promise<string> {
   const [first] = files;
   if (MUSICXML.test(first.name)) return first.text();
   // several pictures are the pages of one sheet
-  if (files.length > 1) return convertFile(await picturesToPdf(files), `${stemOf(first.name)}.pdf`, signal);
-  return convertFile(first, first.name, signal);
+  if (files.length > 1) {
+    return convertFile(await picturesToPdf(files), `${stemOf(first.name)}.pdf`, signal, onProgress);
+  }
+  return convertFile(first, first.name, signal, onProgress);
 }
 
 /** Add a sheet, wait while it is read, then hand it to the transposer. */
@@ -58,8 +65,12 @@ export function Transpose() {
   const start = (files: File[]) => {
     const controller = new AbortController();
     reading.current = controller;
-    setPhase({ step: 'reading' });
-    readSheet(files, controller.signal).then(
+    setPhase({ step: 'reading', progress: 0 });
+    const onProgress = (progress: number) => {
+      // a cancelled request may still be reporting
+      if (!controller.signal.aborted) setPhase({ step: 'reading', progress });
+    };
+    readSheet(files, controller.signal, onProgress).then(
       (musicXml) => {
         // the answer to a request that was cancelled in the meantime
         if (controller.signal.aborted) return;
@@ -99,10 +110,8 @@ export function Transpose() {
   }
   if (phase.step === 'reading') {
     return (
-      <main className="notice upload">
-        <h1>Transpose a sheet</h1>
-        <p role="status">Reading the sheet…</p>
-        <progress aria-label="Reading the sheet" />
+      <main className="loading">
+        <StaffRingLoader progress={phase.progress} status="Reading the sheet" />
         <button
           type="button"
           onClick={() => {

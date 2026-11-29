@@ -4,6 +4,9 @@
   --control: #1e2129;
   --border: #2d313c;
   --text: #ece8df;
+  /* the two inks of the logo and the loaders */
+  --ivory: #ece6d8;
+  --gold: #cfb27a;
   --muted: #9a9aa5;
   --accent: #f2b54d;
   --accent-ink: #1c1304;
@@ -11,6 +14,7 @@
   --highlight: #e8590c;
   --danger: #e2674f;
   --tap: 44px;
+  --display: Marcellus, Georgia, serif;
   color-scheme: dark;
 }
 
@@ -130,11 +134,6 @@ button svg {
   stroke-linejoin: round;
 }
 
-progress {
-  width: min(320px, 100%);
-  accent-color: var(--accent);
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -172,17 +171,30 @@ progress {
   gap: 10px;
   margin-right: 8px;
   padding: 0 8px;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  color: var(--ivory);
+  font: 17px var(--display);
+  letter-spacing: 0.38em;
 }
 
-.brand::before {
-  content: '';
-  width: 10px;
-  height: 22px;
-  border-radius: 3px;
-  background: var(--accent);
+/* every stroke is a hairline at any size */
+.logo {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: var(--ivory);
+}
+
+.logo :is(circle, path) {
+  vector-effect: non-scaling-stroke;
+}
+
+.logo .logo-rim {
+  stroke: var(--gold);
+}
+
+.logo .logo-black-keys {
+  fill: var(--gold);
+  stroke: none;
 }
 
 .song-title {
@@ -606,6 +618,55 @@ input[type='range']::-moz-range-thumb {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* ---------- loaders ---------- */
+
+/* a page given over to a loader, with what can be done meanwhile under it */
+.loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 0 max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+}
+
+.loader {
+  align-self: stretch;
+  background: radial-gradient(ellipse at 50% 45%, var(--surface), var(--bg) 70%);
+}
+
+.readout {
+  position: absolute;
+  right: 0;
+  bottom: 24px;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.percent {
+  color: var(--ivory);
+  font: clamp(40px, 9vmin, 64px) / 1 var(--display);
+}
+
+.percent sup {
+  margin-left: 2px;
+  color: var(--gold);
+  font-size: 0.4em;
+  vertical-align: 1em;
+}
+
+.loader-status {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
 }
 
 /* ---------- sheet music ---------- */

@@ -2,6 +2,8 @@ import type { DragEvent, FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import type { SongMeta } from '../shared/types.ts';
 import { addSongFromFile, addSongFromUrl, getSong, listSongs } from '../api/songs.ts';
+import { navigate } from '../router.ts';
+import { songPath } from '../routes.ts';
 import { SongRow } from './SongRow.tsx';
 
 const POLL_MS = 1500;
@@ -39,13 +41,8 @@ export function Library() {
     setAdding(true);
     setAddError(null);
     request
-      .then(
-        (created) => {
-          setSongs((current) => [created, ...(current ?? [])]);
-          setUrl('');
-        },
-        (reason: Error) => setAddError(reason.message),
-      )
+      // the song's own page shows it being made
+      .then((created) => navigate(songPath(created.id)), (reason: Error) => setAddError(reason.message))
       .finally(() => setAdding(false));
   };
 
