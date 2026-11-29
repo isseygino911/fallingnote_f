@@ -6,7 +6,6 @@ import type { Clef } from './musicxml.ts';
 import { keyFromMusicXml, partsOf, withClefs, withParts, withTitle } from './musicxml.ts';
 import { downloadPdf } from './pdf.ts';
 import { stackPages } from './pages.ts';
-import { playerHref } from './routes.ts';
 import { SaveButton } from './SaveButton.tsx';
 import { loadVerovio, openScore } from './verovio.ts';
 
@@ -28,7 +27,7 @@ interface Props {
   /** the first file's name without its extension */
   initialTitle: string;
   fromMidi: boolean;
-  onAnother: () => void;
+  onNew: () => void;
 }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -69,19 +68,19 @@ function Preview({ musicXml, transpose }: { musicXml: string; transpose: string 
   }, [musicXml, transpose]);
 
   return (
-    <div className="score-scroll">
+    <main className="score-scroll">
       {error && (
         <p className="error" role="alert">
           Could not show the score: {error}
         </p>
       )}
       <div className="pages" ref={pages} />
-    </div>
+    </main>
   );
 }
 
 /** The loaded sheet: pick the new key, see it, download it. */
-export function Transposer({ musicXml, initialTitle, fromMidi, onAnother }: Props) {
+export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
   const [title, setTitle] = useState(initialTitle);
   const [debouncedTitle, setDebouncedTitle] = useState(initialTitle);
   const [from, setFrom] = useState(() => keyFromMusicXml(musicXml));
@@ -132,60 +131,66 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onAnother }: Prop
   const keyOf = (value: string) => KEYS.find((key) => `${key.mode}${key.fifths}` === value)!;
 
   return (
-    <div className="sheet">
-      <header className="bar transpose-bar">
-        <a className="button" href={playerHref()} aria-label="Back to the player">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </a>
-        <label className="field grow">
+    <div className="editor">
+      <h1 className="visually-hidden">Transpose a sheet</h1>
+      <aside className="panel">
+        <label className="field">
           Title
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
-        <label className="field">
-          From
-          <select value={`${from.mode}${from.fifths}`} onChange={(e) => changeFrom(keyOf(e.target.value))}>
-            {KEYS.map(keyOption)}
-          </select>
-        </label>
-        <label className="field">
-          To
-          <select value={`${to.mode}${to.fifths}`} onChange={(e) => setTo(keyOf(e.target.value))}>
-            {KEYS.filter((key) => key.mode === from.mode).map(keyOption)}
-          </select>
-        </label>
-        <div className="field" role="group" aria-label="Semitones">
-          Semitones
-          <span className="stepper">
-            <button type="button" aria-label="One semitone down" disabled={step <= MIN_STEP} onClick={() => moveStep(step - 1)}>
-              −
-            </button>
-            <output>{signed(step)}</output>
-            <button type="button" aria-label="One semitone up" disabled={step >= MAX_STEP} onClick={() => moveStep(step + 1)}>
-              +
-            </button>
-          </span>
-        </div>
-        <div className="field" role="group" aria-label="Direction">
-          Direction
-          <span className="segments">
-            {DIRECTIONS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                className={value === direction ? 'primary' : undefined}
-                aria-pressed={value === direction}
-                onClick={() => setDirection(value)}
-              >
-                {label}
+
+        <section>
+          <h2>Key</h2>
+          <div className="pair">
+            <label className="field">
+              From
+              <select value={`${from.mode}${from.fifths}`} onChange={(e) => changeFrom(keyOf(e.target.value))}>
+                {KEYS.map(keyOption)}
+              </select>
+            </label>
+            <label className="field">
+              To
+              <select value={`${to.mode}${to.fifths}`} onChange={(e) => setTo(keyOf(e.target.value))}>
+                {KEYS.filter((key) => key.mode === from.mode).map(keyOption)}
+              </select>
+            </label>
+          </div>
+          <div className="field" role="group" aria-label="Semitones">
+            Semitones
+            <span className="stepper">
+              <button type="button" aria-label="One semitone down" disabled={step <= MIN_STEP} onClick={() => moveStep(step - 1)}>
+                −
               </button>
-            ))}
-          </span>
-        </div>
-        <div className="field" role="group" aria-label="Octave">
-          Octave
-          <span className="stepper">
+              <output>{signed(step)}</output>
+              <button type="button" aria-label="One semitone up" disabled={step >= MAX_STEP} onClick={() => moveStep(step + 1)}>
+                +
+              </button>
+            </span>
+          </div>
+          <div className="field" role="group" aria-label="Direction">
+            Direction
+            <span className="segments">
+              {DIRECTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={value === direction ? 'primary' : undefined}
+                  aria-pressed={value === direction}
+                  onClick={() => setDirection(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+          </div>
+          <p className="summary" role="status">
+            {describe(semitonesBetween(from, to, direction, octaves), interval)}
+          </p>
+        </section>
+
+        <section>
+          <h2 id="octave">Octave</h2>
+          <span className="stepper" role="group" aria-labelledby="octave">
             <button type="button" aria-label="One octave down" disabled={octaves <= -MAX_OCTAVES} onClick={() => setOctaves(octaves - 1)}>
               −
             </button>
@@ -194,18 +199,12 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onAnother }: Prop
               +
             </button>
           </span>
-        </div>
-        <p className="summary" role="status">
-          {describe(semitonesBetween(from, to, direction, octaves), interval)}
-        </p>
-        <SaveButton kind="PDF" save={async () => downloadPdf(await loadVerovio(), source, fileTitle, { transpose: interval })} />
-        <SaveButton kind="MEI" save={async () => downloadMei(await loadVerovio(), source, fileTitle, { transpose: interval })} />
-        <button type="button" onClick={onAnother}>
-          Another sheet
-        </button>
-        <div className="parts" role="group" aria-label="Parts">
+        </section>
+
+        <section>
+          <h2>Parts</h2>
           {parts.map((part) => (
-            <span className="part" key={part.id}>
+            <div className={part.clefs.length > 1 ? 'part staves' : 'part'} key={part.id}>
               <label>
                 <input
                   type="checkbox"
@@ -233,11 +232,25 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onAnother }: Prop
                     ))}
                 </select>
               ))}
-            </span>
+            </div>
           ))}
-        </div>
+        </section>
+
         {fromMidi && <p className="note-line">A MIDI file becomes a two-staff piano score.</p>}
-      </header>
+
+        <section className="download">
+          <h2>Download</h2>
+          <SaveButton
+            kind="PDF"
+            primary
+            save={async () => downloadPdf(await loadVerovio(), source, fileTitle, { transpose: interval })}
+          />
+          <SaveButton kind="MEI" save={async () => downloadMei(await loadVerovio(), source, fileTitle, { transpose: interval })} />
+          <button type="button" onClick={onNew}>
+            New sheet
+          </button>
+        </section>
+      </aside>
 
       <Preview musicXml={previewSource} transpose={interval} />
     </div>

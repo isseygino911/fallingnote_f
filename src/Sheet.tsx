@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { SheetStatus } from './api.ts';
 import { HttpError, getSheet, startSheet } from './api.ts';
-import { NO_SONG, playerHref } from './routes.ts';
+import { AppNav } from './AppNav.tsx';
+import { NO_SONG, timeFromHash } from './routes.ts';
 import { ScoreView } from './ScoreView.tsx';
+import { SheetNotice } from './SheetNotice.tsx';
 
 const POLL_MS = 1000;
 
@@ -13,6 +15,8 @@ export function Sheet({ songId }: { songId: string }) {
   // set when the backend has no use for this song id: nothing to retry
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // where playback starts: the position the link carried, until a remake makes it stale
+  const [startAt, setStartAt] = useState(() => timeFromHash(location.hash));
 
   useEffect(() => {
     let cancelled = false;
@@ -39,36 +43,37 @@ export function Sheet({ songId }: { songId: string }) {
   }, [songId, attempt]);
 
   const startAgain = () => setAttempt((n) => n + 1);
+  const remade = () => {
+    setStartAt(0);
+    startAgain();
+  };
 
   if (notice) {
     return (
-      <main className="notice">
-        <p>{notice}</p>
-        <a className="button" href={playerHref()}>
-          Open the player
-        </a>
-      </main>
+      <>
+        <AppNav current={null} />
+        <main className="notice">
+          <p>{notice}</p>
+        </main>
+      </>
     );
   }
   if (sheet?.status === 'ready') {
     // a ready score always has a title
-    return <ScoreView songId={songId} title={sheet.title!} onRemade={startAgain} />;
+    return <ScoreView songId={songId} title={sheet.title!} startAt={startAt} onRemade={remade} />;
   }
   if (sheet?.status === 'failed' || sheet?.status === 'missing') {
     return (
-      <main className="notice">
+      <SheetNotice songId={songId} title={sheet.title} time={startAt}>
         <p role="alert">Could not make the score: {sheet.error ?? 'it is missing'}</p>
         <button type="button" className="primary" onClick={startAgain}>
           Try again
         </button>
-        <a className="button" href={playerHref(songId)}>
-          Back to the player
-        </a>
-      </main>
+      </SheetNotice>
     );
   }
   return (
-    <main className="notice">
+    <SheetNotice songId={songId} title={sheet?.title} time={startAt}>
       <p role="status">
         {!sheet
           ? 'Opening…'
@@ -77,9 +82,6 @@ export function Sheet({ songId }: { songId: string }) {
             : 'Making the score. This takes about half a minute…'}
       </p>
       <progress aria-label="Making the score" />
-      <a className="button" href={playerHref(songId)}>
-        Back to the player
-      </a>
-    </main>
+    </SheetNotice>
   );
 }

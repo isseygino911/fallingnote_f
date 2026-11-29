@@ -4,15 +4,18 @@ interface Props {
   /** the file type, as the button names it */
   kind: 'PDF' | 'MEI';
   save: () => Promise<void>;
+  /** the main action of where it stands */
+  primary?: boolean;
 }
 
 /** "Download PDF" or "Download MEI", disabled while the file is being made. */
-export function SaveButton({ kind, save }: Props) {
+export function SaveButton({ kind, save, primary }: Props) {
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
   return (
     <>
       <button
         type="button"
+        className={primary ? 'primary' : undefined}
         disabled={state === 'busy'}
         onClick={() => {
           setState('busy');

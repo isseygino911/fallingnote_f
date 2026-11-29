@@ -37,7 +37,7 @@ function noteAround(page: Element, x: number, y: number): Element | undefined {
 
 /** Every page of the score, with the notes sounding now highlighted and kept in view. */
 export function Score({ toolkit, anchors, clock }: Props) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   // the last click on a note, until the clock leaves the time it sought to
   const clicked = useRef<Hold | null>(null);
@@ -106,8 +106,8 @@ export function Score({ toolkit, anchors, clock }: Props) {
   };
 
   return (
-    <div className="score-scroll" ref={scroller}>
+    <main className="score-scroll" ref={scroller}>
       <div className="pages" ref={pages} onClick={seekToNote} />
-    </div>
+    </main>
   );
 }

@@ -3,12 +3,15 @@ import type { VerovioToolkit } from 'verovio/esm';
 import { audioUrl, getScore, getTimemap } from './api.ts';
 import { AudioClock } from './clock/audioClock.ts';
 import { SPEEDS } from './clock/clock.ts';
+import { Menu } from './Menu.tsx';
 import { downloadPdf } from './pdf.ts';
 import { Remake } from './Remake.tsx';
 import { playerHref } from './routes.ts';
 import { SaveButton } from './SaveButton.tsx';
 import { Score } from './Score.tsx';
 import { SeekBar } from './SeekBar.tsx';
+import { SheetNotice } from './SheetNotice.tsx';
+import { SongHeader } from './SongHeader.tsx';
 import type { Anchor } from './timemap.ts';
 import { loadVerovio } from './verovio.ts';
 
@@ -23,13 +26,16 @@ interface LoadedScore {
 interface Props {
   songId: string;
   title: string;
+  /** where playback starts, in seconds */
+  startAt: number;
   onRemade: () => void;
 }
 
 /** Fetches a ready score and Verovio, then hands over to the playback view. */
-export function ScoreView({ songId, title, onRemade }: Props) {
+export function ScoreView({ songId, title, startAt, onRemade }: Props) {
   const [score, setScore] = useState<LoadedScore | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [remakeError, setRemakeError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,13 +56,18 @@ export function ScoreView({ songId, title, onRemade }: Props) {
     };
   }, [songId]);
 
-  if (score) return <Playback songId={songId} title={title} score={score} onRemade={onRemade} />;
+  if (score) return <Playback songId={songId} title={title} startAt={startAt} score={score} onRemade={onRemade} />;
   return (
-    <main className="notice">
+    <SheetNotice songId={songId} title={title} time={startAt}>
       {error ? (
         <>
           <p role="alert">Could not show the score: {error}</p>
-          <Remake songId={songId} onRemade={onRemade} />
+          <Remake songId={songId} onRemade={onRemade} onError={setRemakeError} />
+          {remakeError && (
+            <p className="error" role="alert">
+              {remakeError}
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -64,38 +75,36 @@ export function ScoreView({ songId, title, onRemade }: Props) {
           <progress aria-label="Loading the score" />
         </>
       )}
-    </main>
+    </SheetNotice>
   );
 }
 
-function Playback({ songId, title, score, onRemade }: Props & { score: LoadedScore }) {
+function Playback({ songId, title, startAt, score, onRemade }: Props & { score: LoadedScore }) {
+  // the recording's length is not known yet; the last anchor is close enough until it is
+  const scoreEnd = score.anchors[score.anchors.length - 1][1];
   const [clock, setClock] = useState<AudioClock | null>(null);
   // the clock owns play state and the recording's length; it asks for a re-render when either changes
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [speed, setSpeed] = useState(1);
+  const [remakeError, setRemakeError] = useState<string | null>(null);
 
   useEffect(() => {
     const created = new AudioClock(audioUrl(songId), rerender);
+    created.seek(Math.min(startAt, scoreEnd));
     setClock(created);
     return () => created.dispose();
-  }, [songId]);
+  }, [songId, startAt, scoreEnd]);
 
   if (!clock) return null;
 
   const playing = clock.isPlaying();
-  // Safari on iPad may not read the recording before the first tap; the last anchor is close enough until then
-  const duration = clock.duration() ?? score.anchors[score.anchors.length - 1][1];
+  // Safari on iPad may not read the recording before the first tap
+  const duration = clock.duration() ?? scoreEnd;
 
   return (
-    <div className="sheet">
-      <header className="bar">
-        <a className="button" href={playerHref(songId)} aria-label="Back to the player">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </a>
-        <h1 className="song-title">{title}</h1>
-
+    <>
+      <SongHeader title={title} current="sheet" otherHref={() => playerHref(songId, clock.now())} />
+      <div className="bar">
         <button
           type="button"
           className="primary"
@@ -126,15 +135,22 @@ function Playback({ songId, title, score, onRemade }: Props & { score: LoadedSco
         </select>
 
         <SaveButton kind="PDF" save={() => score.savePdf(title)} />
-        <Remake songId={songId} onRemade={onRemade} />
+        <Menu label="More">
+          <Remake songId={songId} onRemade={onRemade} onError={setRemakeError} />
+        </Menu>
         {clock.failed() && (
           <p className="error" role="alert">
             Could not load the recording.
           </p>
         )}
-      </header>
+        {remakeError && (
+          <p className="error" role="alert">
+            {remakeError}
+          </p>
+        )}
+      </div>
 
       <Score toolkit={score.toolkit} anchors={score.anchors} clock={clock} />
-    </div>
+    </>
   );
 }

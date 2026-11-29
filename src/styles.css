@@ -18,10 +18,11 @@
   box-sizing: border-box;
 }
 
-html,
-body,
+/* every page is a column as tall as the window: its header rows, then the part that scrolls */
 #root {
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
 }
 
 body {
@@ -34,6 +35,7 @@ body {
 }
 
 h1,
+h2,
 p {
   margin: 0;
 }
@@ -112,23 +114,10 @@ progress {
   color: var(--danger);
 }
 
-/* ---------- messages ---------- */
+/* ---------- shared with frontend: this block is identical in both apps ---------- */
 
-.notice {
-  display: grid;
-  gap: 16px;
-  justify-items: start;
-  padding: 28px 16px;
-}
-
-/* ---------- score ---------- */
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-}
-
+.nav,
+.song-header,
 .bar {
   display: flex;
   flex-wrap: wrap;
@@ -139,15 +128,113 @@ progress {
   background: var(--surface);
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 8px;
+  padding: 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.brand::before {
+  content: '';
+  width: 10px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
 .song-title {
-  flex: 0 1 auto;
-  max-width: 20ch;
+  flex: 1 1 8ch;
+  min-width: 0;
   overflow: hidden;
   font-size: 15px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.nav > a,
+.tabs > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+:is(.nav, .tabs) > a:hover {
+  color: var(--text);
+}
+
+:is(.nav, .tabs) > [aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+/* pushed to the end of its row, so the panel under it always has room to its left */
+.menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.menu > summary {
+  list-style: none;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu[open] > summary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.menu-items {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(320px, 100vw - 16px);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+/* ---------- end of the shared block ---------- */
+
+/* ---------- messages ---------- */
+
+.notice {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 16px;
+  justify-items: start;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 16px;
+}
+
+/* ---------- score ---------- */
 
 .confirm {
   display: flex;
@@ -221,6 +308,7 @@ input[type='range']::-moz-range-thumb {
 /* the bar stays put; only the pages scroll */
 .score-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   /* a scrollbar that appears with the pages must not narrow them and force a second layout */
@@ -283,12 +371,23 @@ input[type='range']::-moz-range-thumb {
   outline-offset: 2px;
 }
 
-.dropzone {
-  max-width: 640px;
-  border: 2px dashed transparent;
+/* a centred column; a file can be dropped anywhere on the page around it */
+.upload {
+  padding-inline: max(16px, (100% - 560px) / 2);
 }
 
-.dropzone.dragging {
+.drop {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  width: 100%;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.drop.dragging {
   border-color: var(--accent);
 }
 
@@ -304,16 +403,88 @@ input[type='range']::-moz-range-thumb {
   color: var(--muted);
 }
 
-.pictures li > span {
-  overflow-wrap: anywhere;
-}
-
-.pictures li {
+.picture {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding-left: 4px;
 }
 
-.pictures li button {
-  margin-left: 12px;
+.picture span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex: 0 0 320px;
+  flex-direction: column;
+  gap: 20px;
+  overflow-y: auto;
+  padding: 12px 12px 0 max(12px, env(safe-area-inset-left));
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.panel > * {
+  flex: none;
+}
+
+.panel section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.panel h2 {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* beside the preview, always at the foot of the panel; what is above scrolls under it */
+@media (min-width: 900px) {
+  .download {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+}
+
+@media (max-width: 899px) {
+  .editor {
+    flex-direction: column;
+  }
+
+  /* above the preview, in as many columns as fit, and never so tall that the preview is lost */
+  .panel {
+    display: grid;
+    flex: 0 1 auto;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    align-content: start;
+    max-height: 55%;
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 .field {
@@ -323,8 +494,8 @@ input[type='range']::-moz-range-thumb {
   font-size: 12px;
 }
 
-.field.grow {
-  flex: 1 1 180px;
+.field select {
+  min-width: 0;
 }
 
 input[type='text'] {
@@ -353,26 +524,38 @@ input[type='text'] {
   text-align: center;
 }
 
-.summary {
-  flex: 1 1 200px;
+.segments button {
+  flex: 1;
+}
+
+.summary,
+.note-line {
   color: var(--muted);
 }
 
-.bar > .parts {
-  flex-basis: 100%;
+.part {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
-}
-
-.part,
-.part label {
-  display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.bar > .note-line {
+.part label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  overflow-wrap: anywhere;
+}
+
+/* several staves: the name on a line of its own, then the clefs sharing the next */
+.part.staves label {
   flex-basis: 100%;
-  color: var(--muted);
+}
+
+.part.staves select {
+  flex: 1;
+  min-width: 0;
 }
