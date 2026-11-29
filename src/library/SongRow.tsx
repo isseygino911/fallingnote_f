@@ -2,11 +2,12 @@ import type { FormEvent } from 'react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { SongMeta } from '../shared/types.ts';
-import { deleteSong, updateSong } from '../api.ts';
+import { deleteSong, updateSong } from '../api/songs.ts';
 import { formatTime } from '../format.ts';
 import { Menu } from '../Menu.tsx';
 import { transposedKeyLabel } from '../player/transposeLabel.ts';
-import { songHref } from '../routes.ts';
+import { Link } from '../router.ts';
+import { songPath } from '../routes.ts';
 
 const STAGE = {
   queued: 'Waiting to start…',
@@ -85,9 +86,9 @@ export function SongRow({ song, onChange, onDelete }: Props) {
           </button>
         </form>
       ) : song.status === 'ready' ? (
-        <a className="song-main" href={songHref(song.id)}>
+        <Link className="song-main" href={songPath(song.id)}>
           {summary}
-        </a>
+        </Link>
       ) : (
         <div className="song-main">{summary}</div>
       )}

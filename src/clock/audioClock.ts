@@ -9,10 +9,15 @@ export class AudioClock implements Clock {
 
   constructor(src: string, onChange: () => void) {
     this.onChange = onChange;
-    this.audio = new Audio(src);
+    this.audio = new Audio();
+    // set before the address: a backend on another origin (VITE_API_URL) only answers a request that names its origin
+    this.audio.crossOrigin = 'anonymous';
+    this.audio.src = src;
     this.audio.preload = 'auto';
     this.audio.preservesPitch = true;
-    for (const event of ['play', 'pause', 'ended']) this.audio.addEventListener(event, onChange);
+    for (const event of ['play', 'pause', 'ended', 'durationchange', 'error']) {
+      this.audio.addEventListener(event, onChange);
+    }
     // Keeps the loop turning while the tab is hidden and no frame asks for now().
     this.audio.addEventListener('timeupdate', this.applyLoop);
   }
@@ -26,6 +31,16 @@ export class AudioClock implements Clock {
 
   now() {
     return this.applyLoop();
+  }
+
+  /** Length of the recording in seconds, or null until the browser has read it. */
+  duration() {
+    return Number.isFinite(this.audio.duration) ? this.audio.duration : null;
+  }
+
+  /** True once the browser has given up on loading the recording; Play can do nothing then. */
+  failed() {
+    return this.audio.error !== null;
   }
 
   isPlaying() {

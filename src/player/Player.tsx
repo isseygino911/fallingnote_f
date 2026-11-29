@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { notesToMidi } from '../shared/midi.ts';
 import type { Key, NotesFile, SongMeta } from '../shared/types.ts';
-import { audioUrl, getNotes, getSong, updateSong } from '../api.ts';
+import { audioUrl, getNotes, getSong, updateSong } from '../api/songs.ts';
 import type { LoopPoints } from '../clock/clock.ts';
 import { SPEEDS, loopFromPoints, setLoopPoint } from '../clock/clock.ts';
 import { PlayerClock } from '../clock/playerClock.ts';
 import { AppNav } from '../AppNav.tsx';
 import { formatTime } from '../format.ts';
 import { Menu } from '../Menu.tsx';
-import { sheetHref, timeFromHash } from '../routes.ts';
+import { sheetPath, timeFromSearch } from '../routes.ts';
+import { SeekBar } from '../SeekBar.tsx';
 import { SongHeader } from '../SongHeader.tsx';
 import { KeyEditor } from './KeyEditor.tsx';
 import { NoteCanvas } from './NoteCanvas.tsx';
 import { HAND_COLOR } from './handColors.ts';
 import { latestSaver } from './latestSaver.ts';
-import { SeekBar } from './SeekBar.tsx';
 import { MAX_TRANSPOSE, MIN_TRANSPOSE, midiFilename, transposeLabel } from './transposeLabel.ts';
 
 const SOUND_STATUS = {
@@ -89,7 +89,7 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
   useEffect(() => {
     const created = new PlayerClock(audioUrl(meta.id), song, meta.transpose ?? 0, rerender);
     // a link from the sheet music carries the position it was left at
-    created.seek(Math.min(timeFromHash(location.hash), song.duration));
+    created.seek(Math.min(timeFromSearch(location.search), song.duration));
     setClock(created);
     return () => created.dispose();
     // meta.transpose is only where the song starts; later steps go to the clock directly
@@ -132,12 +132,8 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
   };
 
   return (
-    <div className="player">
-      <SongHeader
-        title={meta.title}
-        current="notes"
-        otherHref={() => sheetHref(meta.id, clock.now())}
-      />
+    <>
+      <SongHeader title={meta.title} current="notes" otherHref={() => sheetPath(meta.id, clock.now())} />
 
       <div className="bar">
         <button
@@ -146,7 +142,7 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={() => (playing ? clock.pause() : clock.play())}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5l11 7-11 7z'} />
           </svg>
         </button>
@@ -271,6 +267,6 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
       </div>
 
       <NoteCanvas notes={song.notes} clock={clock} offset={transpose} showNames={showNames} />
-    </div>
+    </>
   );
 }

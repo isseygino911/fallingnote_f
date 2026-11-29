@@ -1,4 +1,5 @@
-import { LIBRARY_HREF, transposeSheetHref } from './routes.ts';
+import { Link } from './router.ts';
+import { LIBRARY_PATH, TRANSPOSE_PATH } from './routes.ts';
 
 interface Props {
   current: 'songs' | 'transpose' | null;
@@ -9,12 +10,12 @@ export function AppNav({ current }: Props) {
   return (
     <nav className="nav" aria-label="Main">
       <span className="brand">Tonika</span>
-      <a href={LIBRARY_HREF} aria-current={current === 'songs' ? 'page' : undefined}>
+      <Link href={LIBRARY_PATH} aria-current={current === 'songs' ? 'page' : undefined}>
         Songs
-      </a>
-      <a href={transposeSheetHref()} aria-current={current === 'transpose' ? 'page' : undefined}>
+      </Link>
+      <Link href={TRANSPOSE_PATH} aria-current={current === 'transpose' ? 'page' : undefined}>
         Transpose a sheet
-      </a>
+      </Link>
     </nav>
   );
 }

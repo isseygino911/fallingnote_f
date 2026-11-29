@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
-import { LIBRARY_HREF } from './routes.ts';
+import { Link } from './router.ts';
+import { LIBRARY_PATH } from './routes.ts';
 
 const TABS = [
   { id: 'notes', label: 'Falling notes' },
@@ -17,16 +18,16 @@ interface Props {
 export function SongHeader({ title, current, otherHref }: Props) {
   // every way of following the link: a click, a middle click, and the context menu's "open in new tab"
   const refreshHref = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.currentTarget.href = otherHref();
+    event.currentTarget.setAttribute('href', otherHref());
   };
 
   return (
     <header className="song-header">
-      <a className="button" href={LIBRARY_HREF} aria-label="Back to Songs">
+      <Link className="button" href={LIBRARY_PATH} aria-label="Back to Songs">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M15 5l-7 7 7 7" />
         </svg>
-      </a>
+      </Link>
       <h1 className="song-title">{title}</h1>
       <nav className="tabs" aria-label="View">
         {TABS.map(({ id, label }) =>
@@ -35,7 +36,7 @@ export function SongHeader({ title, current, otherHref }: Props) {
               {label}
             </span>
           ) : (
-            <a
+            <Link
               key={id}
               href={otherHref()}
               onClick={refreshHref}
@@ -43,7 +44,7 @@ export function SongHeader({ title, current, otherHref }: Props) {
               onContextMenu={refreshHref}
             >
               {label}
-            </a>
+            </Link>
           ),
         )}
       </nav>

@@ -1,0 +1,6 @@
+# Every page is index.html: /song/<id>, /transpose and the rest are routes inside the app.
+RewriteEngine On
+# a missing asset is a 404, not the page: after a new upload an old page may still ask for old files
+RewriteCond %{REQUEST_URI} !^/assets/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ /index.html [L]

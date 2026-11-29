@@ -1,7 +1,7 @@
 import type { DragEvent, FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import type { SongMeta } from '../shared/types.ts';
-import { addSongFromFile, addSongFromUrl, getSong, listSongs } from '../api.ts';
+import { addSongFromFile, addSongFromUrl, getSong, listSongs } from '../api/songs.ts';
 import { SongRow } from './SongRow.tsx';
 
 const POLL_MS = 1500;

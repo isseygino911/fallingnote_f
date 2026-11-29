@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { Clock, LoopPoints } from '../clock/clock.ts';
-import { formatTime } from '../format.ts';
+import type { Clock, LoopPoints } from './clock/clock.ts';
+import { formatTime } from './format.ts';
 
 interface Props {
   clock: Clock;
   duration: number;
-  points: LoopPoints;
+  /** the ends of the A–B section to mark on the track, where the page has one */
+  points?: LoopPoints;
 }
 
 export function SeekBar({ clock, duration, points }: Props) {
@@ -20,20 +21,18 @@ export function SeekBar({ clock, duration, points }: Props) {
     return () => cancelAnimationFrame(raf);
   }, [clock]);
 
+  const { a = null, b = null } = points ?? {};
   const percent = (t: number) => `${(t / duration) * 100}%`;
 
   return (
     <div className="seek">
       <span className="time">{formatTime(time)}</span>
       <div className="seek-track">
-        {points.a !== null && points.b !== null && (
-          <span
-            className="loop-region"
-            style={{ left: percent(points.a), width: percent(points.b - points.a) }}
-          />
+        {a !== null && b !== null && (
+          <span className="loop-region" style={{ left: percent(a), width: percent(b - a) }} />
         )}
-        {points.a !== null && <span className="loop-mark" style={{ left: percent(points.a) }} />}
-        {points.b !== null && <span className="loop-mark" style={{ left: percent(points.b) }} />}
+        {a !== null && <span className="loop-mark" style={{ left: percent(a) }} />}
+        {b !== null && <span className="loop-mark" style={{ left: percent(b) }} />}
         <input
           type="range"
           aria-label="Position"
