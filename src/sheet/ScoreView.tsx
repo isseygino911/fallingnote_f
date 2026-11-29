@@ -4,7 +4,7 @@ import { getScore, getTimemap } from '../api/sheets.ts';
 import { audioUrl } from '../api/songs.ts';
 import { AudioClock } from '../clock/audioClock.ts';
 import { SPEEDS } from '../clock/clock.ts';
-import { StaffRingLoader } from '../loaders/Loader.tsx';
+import { DrawingLoader } from '../loaders/Loader.tsx';
 import { Menu } from '../Menu.tsx';
 import { songPath } from '../routes.ts';
 import { SeekBar } from '../SeekBar.tsx';
@@ -59,14 +59,7 @@ export function ScoreView({ songId, title, startAt, onRemade }: Props) {
   }, [songId]);
 
   if (score) return <Playback songId={songId} title={title} startAt={startAt} score={score} onRemade={onRemade} />;
-  if (!error) {
-    // the page Sheet showed while the score was made, carried on until it can be drawn
-    return (
-      <SheetNotice songId={songId} title={title} time={startAt} layout="loading">
-        <StaffRingLoader progress={1} status="Drawing the score" />
-      </SheetNotice>
-    );
-  }
+  if (!error) return <Drawing songId={songId} title={title} startAt={startAt} />;
   return (
     <SheetNotice songId={songId} title={title} time={startAt}>
       <p role="alert">Could not show the score: {error}</p>
@@ -76,6 +69,15 @@ export function ScoreView({ songId, title, startAt, onRemade }: Props) {
           {remakeError}
         </p>
       )}
+    </SheetNotice>
+  );
+}
+
+/** The page Sheet showed while the score was made, carried on until the pages can be drawn. */
+function Drawing({ songId, title, startAt }: Pick<Props, 'songId' | 'title' | 'startAt'>) {
+  return (
+    <SheetNotice songId={songId} title={title} time={startAt} layout="loading">
+      <DrawingLoader />
     </SheetNotice>
   );
 }
@@ -96,7 +98,7 @@ function Playback({ songId, title, startAt, score, onRemade }: Props & { score: 
     return () => created.dispose();
   }, [songId, startAt, scoreEnd]);
 
-  if (!clock) return null;
+  if (!clock) return <Drawing songId={songId} title={title} startAt={startAt} />;
 
   const playing = clock.isPlaying();
   // Safari on iPad may not read the recording before the first tap

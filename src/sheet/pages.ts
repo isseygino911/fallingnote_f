@@ -9,6 +9,9 @@ const RESIZE_MS = 200;
 /**
  * Draws every page of the loaded score, one above the next, as wide as `host`, and draws them again
  * whenever its width changes. `onLayout` runs after each drawing. Returns the function that stops it.
+ *
+ * Drawing blocks the page, so the first one waits until a frame has been painted: whatever is shown
+ * meanwhile, such as a loader, is on screen while it runs.
  */
 export function stackPages(host: HTMLElement, toolkit: VerovioToolkit, onLayout?: () => void): () => void {
   let width = 0;
@@ -34,7 +37,10 @@ export function stackPages(host: HTMLElement, toolkit: VerovioToolkit, onLayout?
     onLayout?.();
   };
 
-  layout();
+  // the frame after next: the next one is painted in between
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(layout);
+  });
   let timer: number | undefined;
   const observer = new ResizeObserver(() => {
     clearTimeout(timer);
@@ -42,6 +48,7 @@ export function stackPages(host: HTMLElement, toolkit: VerovioToolkit, onLayout?
   });
   observer.observe(host);
   return () => {
+    cancelAnimationFrame(frame);
     observer.disconnect();
     clearTimeout(timer);
   };

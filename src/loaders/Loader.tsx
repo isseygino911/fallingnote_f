@@ -125,3 +125,14 @@ export const KeyboardLoader = (props: Props) => <Loader scene={keyboard} {...pro
 
 /** The loader for making or reading a sheet. */
 export const StaffRingLoader = (props: Props) => <Loader scene={staffRing} {...props} />;
+
+/** The staff ring once the score exists, while its pages are drawn. */
+export const DrawingLoader = () => <StaffRingLoader progress={1} status="Drawing the score" />;
+
+/** Covers the pages with the drawing loader until they are drawn for the first time. */
+export const DrawingCover = ({ drawn }: { drawn: boolean }) =>
+  drawn ? null : (
+    <div className="drawing">
+      <DrawingLoader />
+    </div>
+  );

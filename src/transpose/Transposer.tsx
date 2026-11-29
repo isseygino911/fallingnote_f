@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DrawingCover } from '../loaders/Loader.tsx';
 import { stackPages } from '../sheet/pages.ts';
 import { downloadPdf } from '../sheet/pdf.ts';
 import { SaveButton } from '../sheet/SaveButton.tsx';
@@ -43,6 +44,7 @@ function describe(semitones: number, interval: string): string {
 function Preview({ musicXml, transpose }: { musicXml: string; transpose: string }) {
   const pages = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,7 +57,7 @@ function Preview({ musicXml, transpose }: { musicXml: string; transpose: string 
         // the previous pages stay on screen until these replace them
         const toolkit = openScore(createToolkit, musicXml, { transpose });
         destroy = () => toolkit.destroy();
-        stop = stackPages(pages.current!, toolkit);
+        stop = stackPages(pages.current!, toolkit, () => setDrawn(true));
       })
       .catch((reason: Error) => {
         if (!cancelled) setError(reason.message);
@@ -74,6 +76,7 @@ function Preview({ musicXml, transpose }: { musicXml: string; transpose: string 
           Could not show the score: {error}
         </p>
       )}
+      <DrawingCover drawn={drawn || error !== null} />
       <div className="pages" ref={pages} />
     </main>
   );

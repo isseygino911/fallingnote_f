@@ -662,6 +662,15 @@ input[type='range']::-moz-range-thumb {
   vertical-align: 1em;
 }
 
+/* the loader over pages not yet drawn */
+.drawing {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  background: var(--bg);
+}
+
 .loader-status {
   color: var(--muted);
   font-size: 11px;
@@ -681,6 +690,7 @@ input[type='range']::-moz-range-thumb {
 
 /* the bar stays put; only the pages scroll */
 .score-scroll {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;

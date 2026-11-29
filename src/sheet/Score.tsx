@@ -1,7 +1,8 @@
 import type { MouseEvent } from 'react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { VerovioToolkit } from 'verovio/esm';
 import type { Clock } from '../clock/clock.ts';
+import { DrawingCover } from '../loaders/Loader.tsx';
 import type { Anchor, Hold } from './timemap.ts';
 import { stackPages } from './pages.ts';
 import { entryIndexAt, holds, quarterToSeconds, secondsToQuarter } from './timemap.ts';
@@ -41,6 +42,7 @@ export function Score({ toolkit, anchors, clock }: Props) {
   const pages = useRef<HTMLDivElement>(null);
   // the last click on a note, until the clock leaves the time it sought to
   const clicked = useRef<Hold | null>(null);
+  const [drawn, setDrawn] = useState(false);
 
   const timeline = useMemo(() => {
     const qstamps: number[] = [];
@@ -66,6 +68,7 @@ export function Score({ toolkit, anchors, clock }: Props) {
 
     const stopLayout = stackPages(host, toolkit, () => {
       shownIndex = null;
+      setDrawn(true);
     });
 
     let raf = requestAnimationFrame(function frame() {
@@ -107,6 +110,7 @@ export function Score({ toolkit, anchors, clock }: Props) {
 
   return (
     <main className="score-scroll" ref={scroller}>
+      <DrawingCover drawn={drawn} />
       <div className="pages" ref={pages} onClick={seekToNote} />
     </main>
   );
