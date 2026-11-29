@@ -28,6 +28,12 @@ describe('transposedKeyLabel', () => {
   it('is the song key alone when not transposed', () => {
     expect(transposedKeyLabel(fSharpMajor, 0)).toBe('F# major');
   });
+
+  it('spells the key with the given name', () => {
+    const name = (key: { tonic: number }) => `key ${key.tonic}`;
+    expect(transposedKeyLabel(fSharpMajor, 2, name)).toBe('key 8 (+2)');
+    expect(transposedKeyLabel(fSharpMajor, 0, name)).toBe('key 6');
+  });
 });
 
 describe('midiFilename', () => {

@@ -1,3 +1,4 @@
+import type { Key } from '../shared/types.ts';
 import type { Anchor } from '../sheet/timemap.ts';
 import { request, requestJson } from './base.ts';
 
@@ -10,8 +11,23 @@ export interface SheetStatus {
   error?: string;
 }
 
+/** A song's score that is made, as the list of sheets shows it. */
+export interface SheetSummary {
+  songId: string;
+  /** the song's title */
+  title: string;
+  /** the song's saved transpose, in semitones */
+  transpose: number;
+  /** the song's key, once it is known */
+  key?: Key;
+  /** ISO timestamp */
+  madeAt: string;
+}
+
 const sheetPath = (id: string, suffix = '') => `/api/sheets/${encodeURIComponent(id)}${suffix}`;
 
+/** The scores that are made, newest first. */
+export const listSheets = () => requestJson<SheetSummary[]>('/api/sheets');
 /** Starts the score unless it is already made or on its way. Safe to repeat. */
 export const startSheet = (id: string) => requestJson<SheetStatus>(sheetPath(id), { method: 'POST' });
 export const getSheet = (id: string) => requestJson<SheetStatus>(sheetPath(id));

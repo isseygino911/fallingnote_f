@@ -1,10 +1,12 @@
 import { AppNav } from './AppNav.tsx';
 import { Library } from './library/Library.tsx';
+import { SheetList } from './library/SheetList.tsx';
 import { Player } from './player/Player.tsx';
 import { usePathname } from './router.ts';
-import { pageFromPath, songIdFromPath } from './routes.ts';
+import { pageFromPath, songIdFromPath, uploadIdFromPath } from './routes.ts';
 import { Sheet } from './sheet/Sheet.tsx';
 import { Transpose } from './transpose/Transpose.tsx';
+import { UploadSheet } from './transpose/UploadSheet.tsx';
 
 export function App() {
   const pathname = usePathname();
@@ -13,10 +15,19 @@ export function App() {
   if (songId !== null) {
     return page === 'sheet' ? <Sheet key={songId} songId={songId} /> : <Player key={songId} songId={songId} />;
   }
+  const uploadId = uploadIdFromPath(pathname);
   return (
     <>
-      <AppNav current={page === 'transpose' ? 'transpose' : 'songs'} />
-      {page === 'transpose' ? <Transpose /> : <Library />}
+      <AppNav current={page === 'library' ? 'songs' : page === 'transpose' ? 'transpose' : 'sheets'} />
+      {page === 'transpose' ? (
+        <Transpose />
+      ) : page === 'sheets' ? (
+        <SheetList />
+      ) : uploadId !== null ? (
+        <UploadSheet key={uploadId} id={uploadId} />
+      ) : (
+        <Library />
+      )}
     </>
   );
 }

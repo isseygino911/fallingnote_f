@@ -24,3 +24,8 @@ export async function request(path: string, init?: RequestInit): Promise<Respons
 
 export const requestJson = <T>(path: string, init?: RequestInit): Promise<T> =>
   request(path, init).then((res) => res.json());
+
+/** The options of a request that sends `body` as JSON. */
+export function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}

@@ -4,11 +4,13 @@ import { stackPages } from '../sheet/pages.ts';
 import { downloadPdf } from '../sheet/pdf.ts';
 import { SaveButton } from '../sheet/SaveButton.tsx';
 import { loadVerovio, openScore } from '../sheet/verovio.ts';
+import type { TransposeSettings } from './arrange.ts';
+import { arrange, arrangeParts, fromKey } from './arrange.ts';
 import { downloadMei } from './mei.ts';
 import type { Direction, Key } from './key.ts';
-import { KEYS, keyAtSemitones, keyName, semitonesBetween, transposeInterval } from './key.ts';
+import { KEYS, keyAtSemitones, keyName, semitonesBetween } from './key.ts';
 import type { Clef } from './musicxml.ts';
-import { keyFromMusicXml, partsOf, withClefs, withParts, withTitle } from './musicxml.ts';
+import { partsOf, withTitle } from './musicxml.ts';
 
 const TITLE_DEBOUNCE_MS = 400;
 const MIN_STEP = -5;
@@ -25,9 +27,13 @@ const CLEF_LABELS: Record<Clef | 'other', string> = { treble: 'Treble clef', bas
 interface Props {
   /** MusicXML of the sheet as it was read */
   musicXml: string;
-  /** the first file's name without its extension */
-  initialTitle: string;
+  /** what the controls start at */
+  initialSettings: TransposeSettings;
   fromMidi: boolean;
+  /** why the sheet is not kept in Sheets, when it is not */
+  unsaved?: string;
+  /** Gets the settings once they have stopped changing for a moment, and when the sheet is left. */
+  onSettingsChange?: (settings: TransposeSettings) => void;
   onNew: () => void;
 }
 
@@ -83,48 +89,51 @@ function Preview({ musicXml, transpose }: { musicXml: string; transpose: string 
 }
 
 /** The loaded sheet: pick the new key, see it, download it. */
-export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
-  const [title, setTitle] = useState(initialTitle);
-  const [debouncedTitle, setDebouncedTitle] = useState(initialTitle);
-  const [from, setFrom] = useState(() => keyFromMusicXml(musicXml));
-  const [to, setTo] = useState(from);
-  const [direction, setDirection] = useState<Direction>('nearest');
-  const [octaves, setOctaves] = useState(0);
+export function Transposer({ musicXml, initialSettings, fromMidi, unsaved, onSettingsChange, onNew }: Props) {
+  const [settings, setSettings] = useState(initialSettings);
+  const [debouncedTitle, setDebouncedTitle] = useState(initialSettings.title);
   const parts = useMemo(() => partsOf(musicXml), [musicXml]);
-  const [shown, setShown] = useState(() => new Set(parts.map((part) => part.id)));
-  // only the staves moved to another clef than the one they were written in
-  const [clefs, setClefs] = useState<Record<string, (Clef | undefined)[]>>({});
+  const { title, to, direction, octaves, shown, clefs } = settings;
+  const from = useMemo(() => fromKey(musicXml, settings), [musicXml, settings.from]);
+
+  const change = (changes: Partial<TransposeSettings>) => setSettings({ ...settings, ...changes });
+
+  // the settings last handed to onSettingsChange
+  const reported = useRef(initialSettings);
+  const latest = useRef({ settings, onSettingsChange });
+  latest.current = { settings, onSettingsChange };
+  const report = () => {
+    if (reported.current === latest.current.settings) return;
+    reported.current = latest.current.settings;
+    latest.current.onSettingsChange?.(reported.current);
+  };
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedTitle(title), TITLE_DEBOUNCE_MS);
+    const timer = window.setTimeout(() => {
+      setDebouncedTitle(settings.title);
+      report();
+    }, TITLE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [title]);
+  }, [settings]);
 
-  const interval = transposeInterval(from, to, direction, octaves);
+  // a change made just before leaving is not lost with its timer
+  useEffect(() => report, []);
+
   const step = semitonesBetween(from, to, 'nearest');
-  const fileTitle = title || 'sheet';
+  // typing a title does not arrange the parts again
+  const arranged = useMemo(() => arrangeParts(musicXml, shown, clefs), [musicXml, shown, clefs]);
   // the downloads follow the title as typed; the preview waits for a pause in the typing
-  const arranged = useMemo(() => withClefs(withParts(musicXml, shown), clefs), [musicXml, shown, clefs]);
-  const source = useMemo(() => withTitle(arranged, title), [arranged, title]);
+  const { source, interval, fileTitle } = useMemo(() => arrange(musicXml, settings, arranged), [musicXml, settings, arranged]);
   const previewSource = useMemo(() => withTitle(arranged, debouncedTitle), [arranged, debouncedTitle]);
 
-  const changeFrom = (key: Key) => {
-    setFrom(key);
-    setTo({ fifths: to.fifths, mode: key.mode });
-  };
-  const moveStep = (n: number) => {
-    setTo(keyAtSemitones(from, n));
-    setDirection('nearest');
-  };
-  const togglePart = (id: string) => {
-    const next = new Set(shown);
-    if (!next.delete(id)) next.add(id);
-    setShown(next);
-  };
+  const changeFrom = (key: Key) => change({ from: key, to: { fifths: to.fifths, mode: key.mode } });
+  const moveStep = (n: number) => change({ to: keyAtSemitones(from, n), direction: 'nearest' });
+  const togglePart = (id: string) =>
+    change({ shown: shown.includes(id) ? shown.filter((other) => other !== id) : [...shown, id] });
   const changeClef = (id: string, staff: number, written: Clef | 'other', clef: Clef | 'other') => {
     const staves = [...(clefs[id] ?? [])];
     staves[staff] = clef === written || clef === 'other' ? undefined : clef;
-    setClefs({ ...clefs, [id]: staves });
+    change({ clefs: { ...clefs, [id]: staves } });
   };
   const keyOption = (key: Key) => (
     <option key={`${key.mode}${key.fifths}`} value={`${key.mode}${key.fifths}`}>
@@ -137,9 +146,14 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
     <div className="editor">
       <h1 className="visually-hidden">Transpose a sheet</h1>
       <aside className="panel">
+        {unsaved && (
+          <p className="error" role="alert">
+            Not saved to Sheets: {unsaved}
+          </p>
+        )}
         <label className="field">
           Title
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input type="text" value={title} onChange={(e) => change({ title: e.target.value })} />
         </label>
 
         <section>
@@ -153,7 +167,7 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
             </label>
             <label className="field">
               To
-              <select value={`${to.mode}${to.fifths}`} onChange={(e) => setTo(keyOf(e.target.value))}>
+              <select value={`${to.mode}${to.fifths}`} onChange={(e) => change({ to: keyOf(e.target.value) })}>
                 {KEYS.filter((key) => key.mode === from.mode).map(keyOption)}
               </select>
             </label>
@@ -179,7 +193,7 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
                   type="button"
                   className={value === direction ? 'primary' : undefined}
                   aria-pressed={value === direction}
-                  onClick={() => setDirection(value)}
+                  onClick={() => change({ direction: value })}
                 >
                   {label}
                 </button>
@@ -194,11 +208,11 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
         <section>
           <h2 id="octave">Octave</h2>
           <span className="stepper" role="group" aria-labelledby="octave">
-            <button type="button" aria-label="One octave down" disabled={octaves <= -MAX_OCTAVES} onClick={() => setOctaves(octaves - 1)}>
+            <button type="button" aria-label="One octave down" disabled={octaves <= -MAX_OCTAVES} onClick={() => change({ octaves: octaves - 1 })}>
               −
             </button>
             <output>{signed(octaves)}</output>
-            <button type="button" aria-label="One octave up" disabled={octaves >= MAX_OCTAVES} onClick={() => setOctaves(octaves + 1)}>
+            <button type="button" aria-label="One octave up" disabled={octaves >= MAX_OCTAVES} onClick={() => change({ octaves: octaves + 1 })}>
               +
             </button>
           </span>
@@ -211,9 +225,9 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
               <label>
                 <input
                   type="checkbox"
-                  checked={shown.has(part.id)}
+                  checked={shown.includes(part.id)}
                   // a sheet with no parts is nothing to show
-                  disabled={shown.has(part.id) && shown.size === 1}
+                  disabled={shown.includes(part.id) && shown.length === 1}
                   onChange={() => togglePart(part.id)}
                 />
                 {part.name}
@@ -223,7 +237,7 @@ export function Transposer({ musicXml, initialTitle, fromMidi, onNew }: Props) {
                   key={staff}
                   aria-label={part.clefs.length > 1 ? `${part.name} staff ${staff + 1} clef` : `${part.name} clef`}
                   value={clefs[part.id]?.[staff] ?? written}
-                  disabled={!shown.has(part.id)}
+                  disabled={!shown.includes(part.id)}
                   onChange={(e) => changeClef(part.id, staff, written, e.target.value as Clef | 'other')}
                 >
                   {(['treble', 'bass', 'other'] as const)

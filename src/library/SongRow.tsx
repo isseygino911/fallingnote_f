@@ -1,13 +1,9 @@
-import type { FormEvent } from 'react';
-import { useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import type { SongMeta } from '../shared/types.ts';
 import { deleteSong, updateSong } from '../api/songs.ts';
 import { formatTime } from '../format.ts';
-import { Menu } from '../Menu.tsx';
 import { transposedKeyLabel } from '../player/transposeLabel.ts';
-import { Link } from '../router.ts';
 import { songPath } from '../routes.ts';
+import { ListRow } from './ListRow.tsx';
 
 const STAGE = {
   queued: 'Waiting to start…',
@@ -33,98 +29,15 @@ function details(song: SongMeta): string {
 }
 
 export function SongRow({ song, onChange, onDelete }: Props) {
-  const [mode, setMode] = useState<'view' | 'rename' | 'delete'>('view');
-  const [title, setTitle] = useState(song.title);
-  const [error, setError] = useState<string | null>(null);
-
-  const row = useRef<HTMLLIElement>(null);
-
-  const fail = (reason: Error) => setError(reason.message);
-
-  /** Back to the plain row. The control that had focus goes with its form, so focus moves to the menu that returns. */
-  const backToView = () => {
-    flushSync(() => setMode('view'));
-    row.current!.querySelector<HTMLElement>('.menu > summary')!.focus();
-  };
-
-  const rename = (event: FormEvent) => {
-    event.preventDefault();
-    setError(null);
-    updateSong(song.id, { title: title.trim() }).then((updated) => {
-      onChange(updated);
-      backToView();
-    }, fail);
-  };
-
-  const remove = () => {
-    setError(null);
-    deleteSong(song.id).then(() => onDelete(song.id), fail);
-  };
-
-  const summary = (
-    <>
-      <span className="song-name">{song.title}</span>
-      <span className="song-details">{details(song)}</span>
-    </>
-  );
-
   return (
-    <li className={`song ${song.status}`} ref={row}>
-      {mode === 'rename' ? (
-        <form className="song-main" onSubmit={rename}>
-          <input
-            aria-label="Song title"
-            autoFocus
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          <button type="submit" className="primary" disabled={!title.trim()}>
-            Save
-          </button>
-          <button type="button" onClick={backToView}>
-            Cancel
-          </button>
-        </form>
-      ) : song.status !== 'error' ? (
-        <Link className="song-main" href={songPath(song.id)}>
-          {summary}
-        </Link>
-      ) : (
-        <div className="song-main">{summary}</div>
-      )}
-
-      {mode === 'view' && (
-        <Menu label="…" ariaLabel={`Actions for ${song.title}`}>
-          <button
-            type="button"
-            onClick={() => {
-              setTitle(song.title);
-              setMode('rename');
-            }}
-          >
-            Rename
-          </button>
-          <button type="button" onClick={() => setMode('delete')}>
-            Delete
-          </button>
-        </Menu>
-      )}
-      {mode === 'delete' && (
-        <div className="song-actions">
-          <span>Delete this song?</span>
-          <button type="button" className="danger" onClick={remove}>
-            Delete
-          </button>
-          <button type="button" autoFocus onClick={backToView}>
-            Keep
-          </button>
-        </div>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-    </li>
+    <ListRow
+      noun="song"
+      status={song.status}
+      title={song.title}
+      details={details(song)}
+      href={song.status !== 'error' ? songPath(song.id) : undefined}
+      rename={(title) => updateSong(song.id, { title }).then(onChange)}
+      remove={() => deleteSong(song.id).then(() => onDelete(song.id))}
+    />
   );
 }

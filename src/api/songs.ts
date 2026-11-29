@@ -1,11 +1,7 @@
 import type { Key, NotesFile, SongMeta } from '../shared/types.ts';
-import { apiUrl, request, requestJson } from './base.ts';
+import { apiUrl, json, request, requestJson } from './base.ts';
 
 const songPath = (id: string, suffix = '') => `/api/songs/${encodeURIComponent(id)}${suffix}`;
-
-function json(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
 
 export const listSongs = () => requestJson<SongMeta[]>('/api/songs');
 export const getSong = (id: string) => requestJson<SongMeta>(songPath(id));

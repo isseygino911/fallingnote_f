@@ -415,6 +415,15 @@ a.song-main:hover .song-name {
   flex-basis: 100%;
 }
 
+/* the list of sheets: one titled list under another */
+.sheets {
+  margin-top: 28px;
+}
+
+.sheets :is(.songs, .empty) {
+  margin-top: 12px;
+}
+
 /* a song still being processed gets a moving stripe along its bottom edge,
    kept between the rounded corners because the row cannot clip: its menu opens past it */
 .song:is(.queued, .downloading, .transcribing)::after {
@@ -814,7 +823,8 @@ input[type='range']::-moz-range-thumb {
   gap: 8px;
 }
 
-.panel h2 {
+.panel h2,
+.sheets h2 {
   color: var(--muted);
   font-size: 12px;
   letter-spacing: 0.08em;

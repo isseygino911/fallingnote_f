@@ -9,7 +9,7 @@
 //   (6 sharps / 6 flats) goes to the sharps whatever `from` is; n = 0 returns `from` as given.
 import { describe, expect, it } from 'vitest';
 import type { Direction, Key, Mode } from './key.ts';
-import { KEYS, keyAtSemitones, keyName, semitonesBetween, transposeInterval } from './key.ts';
+import { KEYS, keyAtSemitones, keyName, semitonesBetween, signatureOf, transposeInterval } from './key.ts';
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 const major = (fifths: number): Key => ({ fifths, mode: 'major' });
@@ -73,6 +73,22 @@ describe('KEYS', () => {
   it('holds all 30 keys: fifths -7..7 major, then -7..7 minor', () => {
     expect(KEYS).toHaveLength(30);
     expect(KEYS).toEqual([...FIFTHS.map(major), ...FIFTHS.map(minor)]);
+  });
+});
+
+describe('signatureOf', () => {
+  const names = (mode: 'major' | 'minor') =>
+    Array.from({ length: 12 }, (_, tonic) => keyName(signatureOf({ tonic, mode })));
+
+  it('names every song key as the player spells it, with ♯ and ♭', () => {
+    const tonics = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+    expect(names('major')).toEqual(tonics.map((tonic) => `${tonic} major`));
+    expect(names('minor')).toEqual(tonics.map((tonic) => `${tonic} minor`));
+  });
+
+  it('gives the key signature', () => {
+    expect(signatureOf({ tonic: 8, mode: 'major' })).toEqual({ fifths: -4, mode: 'major' });
+    expect(signatureOf({ tonic: 9, mode: 'minor' })).toEqual({ fifths: 0, mode: 'minor' });
   });
 });
 

@@ -1,3 +1,5 @@
+import type { Key as SongKey } from '../shared/types.ts';
+
 export type Mode = 'major' | 'minor';
 /** fifths: sharps (positive) or flats (negative) in the signature, -7..7 */
 export interface Key {
@@ -22,6 +24,15 @@ export function keyName({ fifths, mode }: Key): string {
 }
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
+
+/** Fewest fifths a song's major key is given: A♭ with 4 flats. The most is 7 sharps, so the black keys are C♯, E♭, F♯, A♭ and B♭, as the player spells them. */
+const MIN_SONG_FIFTHS = -4;
+
+/** A song's key as a key signature, so that it is named the way a sheet's key is. */
+export function signatureOf({ tonic, mode }: SongKey): Key {
+  const major = mod(7 * tonic - MIN_SONG_FIFTHS, 12) + MIN_SONG_FIFTHS;
+  return { fifths: mode === 'minor' ? major - MINOR_OFFSET : major, mode };
+}
 
 /** Semitones of the perfect or major interval over each staff step, 0 for a unison to 11 for a seventh. */
 const BASE_SEMITONES = [0, 2, 4, 5, 7, 9, 11];

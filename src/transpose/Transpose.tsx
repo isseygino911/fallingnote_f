@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { convertFile } from '../api/convert.ts';
+import type { UploadKind } from '../api/library.ts';
+import { saveUpload } from '../api/library.ts';
 import { StaffRingLoader } from '../loaders/Loader.tsx';
+import { navigate } from '../router.ts';
+import { uploadPath } from '../routes.ts';
+import type { TransposeSettings } from './arrange.ts';
+import { initialSettings } from './arrange.ts';
 import { picturesToPdf } from './pictures.ts';
 import { Transposer } from './Transposer.tsx';
 
@@ -8,31 +14,40 @@ const ACCEPT = '.musicxml,.xml,.mxl,.mid,.midi,.pdf,.png,.jpg,.jpeg';
 const PICTURE = /\.(png|jpe?g)$/i;
 const MUSICXML = /\.(musicxml|xml)$/i;
 const MIDI = /\.midi?$/i;
+const MXL = /\.mxl$/i;
 
 type Phase =
   | { step: 'choose' }
   | { step: 'reading'; progress: number }
   | { step: 'failed'; message: string }
-  | { step: 'ready'; musicXml: string; title: string; fromMidi: boolean };
+  // read, but it could not be kept in Sheets
+  | { step: 'unsaved'; musicXml: string; settings: TransposeSettings; fromMidi: boolean; message: string };
 
 const stemOf = (name: string) => name.replace(/\.[^.]*$/, '');
+
+/** The name the sheet is read and kept under. Several pictures are the pages of one sheet, named after the first. */
+const fileNameOf = (files: File[]) => (files.length > 1 ? `${stemOf(files[0].name)}.pdf` : files[0].name);
+
+function kindOf(name: string): UploadKind {
+  if (PICTURE.test(name)) return 'picture';
+  if (MUSICXML.test(name)) return 'musicxml';
+  if (MXL.test(name)) return 'mxl';
+  return MIDI.test(name) ? 'midi' : 'pdf';
+}
 
 /** The MusicXML of the files: read here for MusicXML, by the backend for anything else. */
 async function readSheet(
   files: File[],
+  fileName: string,
   signal: AbortSignal,
   onProgress: (fraction: number) => void,
 ): Promise<string> {
   const [first] = files;
   if (MUSICXML.test(first.name)) return first.text();
-  // several pictures are the pages of one sheet
-  if (files.length > 1) {
-    return convertFile(await picturesToPdf(files), `${stemOf(first.name)}.pdf`, signal, onProgress);
-  }
-  return convertFile(first, first.name, signal, onProgress);
+  return convertFile(files.length > 1 ? await picturesToPdf(files) : first, fileName, signal, onProgress);
 }
 
-/** Add a sheet, wait while it is read, then hand it to the transposer. */
+/** Add a sheet, wait while it is read, keep it in Sheets, then open it in the transposer. */
 export function Transpose() {
   const [phase, setPhase] = useState<Phase>({ step: 'choose' });
   // the pictures added so far, in the order of the pages
@@ -70,11 +85,22 @@ export function Transpose() {
       // a cancelled request may still be reporting
       if (!controller.signal.aborted) setPhase({ step: 'reading', progress });
     };
-    readSheet(files, controller.signal, onProgress).then(
+    const fileName = fileNameOf(files);
+    const kind = kindOf(files[0].name);
+    readSheet(files, fileName, controller.signal, onProgress).then(
       (musicXml) => {
         // the answer to a request that was cancelled in the meantime
         if (controller.signal.aborted) return;
-        setPhase({ step: 'ready', musicXml, title: stemOf(files[0].name), fromMidi: MIDI.test(files[0].name) });
+        const settings = initialSettings(musicXml, stemOf(fileName));
+        saveUpload({ fileName, kind, musicXml, settings }, controller.signal).then(
+          (saved) => {
+            if (!controller.signal.aborted) navigate(uploadPath(saved.id));
+          },
+          (reason: Error) => {
+            if (controller.signal.aborted) return;
+            setPhase({ step: 'unsaved', musicXml, settings, fromMidi: kind === 'midi', message: reason.message });
+          },
+        );
       },
       (reason: Error) => {
         if (!controller.signal.aborted) setPhase({ step: 'failed', message: reason.message });
@@ -98,12 +124,13 @@ export function Transpose() {
     setPhase({ step: 'choose' });
   };
 
-  if (phase.step === 'ready') {
+  if (phase.step === 'unsaved') {
     return (
       <Transposer
         musicXml={phase.musicXml}
-        initialTitle={phase.title}
+        initialSettings={phase.settings}
         fromMidi={phase.fromMidi}
+        unsaved={phase.message}
         onNew={startOver}
       />
     );

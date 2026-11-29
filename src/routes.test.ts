@@ -11,9 +11,21 @@
  * - The page of `/song/<id>` is 'song' and of `/song/<id>/sheet` is 'sheet'; `/` is 'library'
  *   and `/transpose` is 'transpose'. What any other path is, is left open.
  * Left open on purpose: further parameters next to `t`, and links for a NaN or infinite time.
+ *
+ * The sheet list (backend/docs/plans/sheet-list.md) adds SHEETS_PATH ('/sheets'), uploadPath(id)
+ * ('/sheets/<encoded id>') and uploadIdFromPath(pathname); pages 'sheets' and 'upload'.
  */
 import { describe, expect, it } from 'vitest';
-import { pageFromPath, sheetPath, songIdFromPath, songPath, timeFromSearch } from './routes.ts';
+import {
+  SHEETS_PATH,
+  pageFromPath,
+  sheetPath,
+  songIdFromPath,
+  songPath,
+  timeFromSearch,
+  uploadIdFromPath,
+  uploadPath,
+} from './routes.ts';
 
 /** A link as the browser splits it: the pathname, and the search with its leading `?`. */
 function split(href: string): { pathname: string; search: string } {
@@ -67,6 +79,49 @@ describe('pageFromPath', () => {
 
   it('is the transpose page for /transpose', () => {
     expect(pageFromPath('/transpose')).toBe('transpose');
+  });
+
+  it('is the sheet list for /sheets', () => {
+    expect(pageFromPath('/sheets')).toBe('sheets');
+    expect(pageFromPath(SHEETS_PATH)).toBe('sheets');
+  });
+
+  it('is the upload page for the path of a saved upload', () => {
+    expect(pageFromPath(uploadPath('abc123'))).toBe('upload');
+    expect(pageFromPath(uploadPath('a b/c'))).toBe('upload');
+  });
+});
+
+describe('SHEETS_PATH', () => {
+  it('is /sheets', () => {
+    expect(SHEETS_PATH).toBe('/sheets');
+  });
+});
+
+describe('uploadPath', () => {
+  it('links to the saved upload under /sheets, with the id escaped', () => {
+    expect(uploadPath('abc123')).toBe('/sheets/abc123');
+    expect(uploadPath('a b/c')).toBe('/sheets/a%20b%2Fc');
+  });
+});
+
+describe('uploadIdFromPath', () => {
+  it('reads the id back out of its own link', () => {
+    expect(uploadIdFromPath(uploadPath('abc123'))).toBe('abc123');
+    expect(uploadIdFromPath(uploadPath('a b/c'))).toBe('a b/c');
+  });
+
+  it('names no upload for the sheet list or any other path', () => {
+    expect(uploadIdFromPath('/sheets')).toBeNull();
+    expect(uploadIdFromPath('/sheets/')).toBeNull();
+    expect(uploadIdFromPath('/')).toBeNull();
+    expect(uploadIdFromPath('/transpose')).toBeNull();
+    expect(uploadIdFromPath('/song/abc')).toBeNull();
+  });
+
+  it('names no upload for a malformed escape', () => {
+    expect(uploadIdFromPath('/sheets/%')).toBeNull();
+    expect(uploadIdFromPath('/sheets/abc%E0%A4%A')).toBeNull();
   });
 });
 
