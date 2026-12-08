@@ -8,7 +8,7 @@ import { drawFrame } from '../player/render.ts';
 import { longestNote } from '../player/visible.ts';
 import { noteName } from '../shared/key.ts';
 import { Dampers } from './dampers.ts';
-import { PAD_COUNT } from './drumKits.ts';
+import { PAD_COUNT, soundLabel } from './drumKits.ts';
 import { DrumPanel } from './DrumPanel.tsx';
 import { Drums } from './drums.ts';
 import type { DrumSetup } from './drumSetup.ts';
@@ -401,7 +401,12 @@ export function Playground() {
           </p>
         </div>
       </div>
-      {looper && (tracksOpen ? <TrackView looper={looper} /> : <LoopLayers looper={looper} />)}
+      {looper &&
+        (tracksOpen ? (
+          <TrackView looper={looper} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
+        ) : (
+          <LoopLayers looper={looper} />
+        ))}
       {/* the drums open beside the keyboard, which narrows to make room */}
       <div className="play-area">
         <div className="play-column">
@@ -440,6 +445,12 @@ export function Playground() {
           </div>
           <main className="stage">
             <LiveCanvas notes={notes} />
+            {looper?.beat?.left && (
+              // remounted on every beat so its pulse plays again
+              <p key={`${looper.beat.bar}.${looper.beat.beat}`} className="countdown" aria-live="assertive">
+                {looper.beat.left}
+              </p>
+            )}
             <p className="held" aria-hidden="true">
               {held.length ? held.map(noteName).join('  ') : 'Play a key'}
             </p>

@@ -3,8 +3,8 @@ import type { TimeSignature } from './loops.ts';
 /** Times on the sheet are in sixteenths from the downbeat of bar 1. */
 
 const MIDDLE_C = 60;
-const LOWEST = 21;
-const HIGHEST = 108;
+export const LOWEST = 21;
+export const HIGHEST = 108;
 
 export interface SheetNote {
   id: string;

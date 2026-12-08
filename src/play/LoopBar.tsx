@@ -76,7 +76,7 @@ export function LayerName({ looper, layer }: { looper: Looper; layer: Layer }) {
     />
   ) : (
     <button type="button" className="layer-name" title="Rename" onClick={() => setEditing(true)}>
-      {layer.name} · {bars}
+      <span className="layer-title">{layer.name}</span> · {bars}
     </button>
   );
 }
@@ -140,7 +140,7 @@ export function LoopControls({ looper }: { looper: Looper }) {
           className={beat ? (beat.beat === 1 ? 'beat-counter downbeat' : 'beat-counter') : 'beat-counter stopped'}
           aria-hidden="true"
         >
-          {beat ? (beat.countIn ? `Count-in ${beat.beat}` : `${beat.bar}.${beat.beat}`) : '–.–'}
+          {beat ? (beat.countIn ? (beat.left ? `Count-in ${beat.left}` : 'Wait') : `${beat.bar}.${beat.beat}`) : '–.–'}
         </span>
       </div>
       <div className="zone" role="group" aria-label="Timing">

@@ -18,10 +18,12 @@ export interface SavedLoops {
   bpm: number;
   signature: TimeSignature;
   quantize: Quantize;
+  /** source bars cut from the timeline, ascending */
+  cuts: number[];
   layers: SavedLayer[];
 }
 
-export const EMPTY_LOOPS: SavedLoops = { bpm: 90, signature: '4/4', quantize: '1/8', layers: [] };
+export const EMPTY_LOOPS: SavedLoops = { bpm: 90, signature: '4/4', quantize: '1/8', cuts: [], layers: [] };
 
 const isNote = (value: unknown): value is LoopNote => {
   const note = value as LoopNote;
@@ -61,6 +63,8 @@ const isLoops = (value: unknown): value is SavedLoops => {
     whole(loops.bpm, MIN_BPM, MAX_BPM) &&
     TIME_SIGNATURES.includes(loops.signature) &&
     QUANTIZE.includes(loops.quantize) &&
+    Array.isArray(loops.cuts) &&
+    loops.cuts.every((cut, i) => whole(cut, 0) && (i === 0 || cut > loops.cuts[i - 1])) &&
     Array.isArray(loops.layers) &&
     loops.layers.every(isLayer)
   );
@@ -70,6 +74,8 @@ const isLoops = (value: unknown): value is SavedLoops => {
 export function loadLoops(storage: Storage): SavedLoops {
   try {
     const saved: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null');
+    // loops saved before bars could be cut have no cuts
+    if (typeof saved === 'object' && saved !== null && !('cuts' in saved)) Object.assign(saved, { cuts: [] });
     return isLoops(saved) ? saved : EMPTY_LOOPS;
   } catch {
     return EMPTY_LOOPS;

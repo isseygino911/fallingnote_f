@@ -18,7 +18,7 @@ const LAYER: SavedLayer = {
   ],
 };
 
-const LOOPS: SavedLoops = { bpm: 120, signature: '6/8', quantize: '1/16', layers: [LAYER] };
+const LOOPS: SavedLoops = { bpm: 120, signature: '6/8', quantize: '1/16', cuts: [1, 4], layers: [LAYER] };
 
 const withLoops = (change: object) => ({ ...LOOPS, ...change });
 const withLayer = (change: object) => withLoops({ layers: [{ ...LAYER, ...change }] });
@@ -40,8 +40,8 @@ describe('loopStore', () => {
     storage = memoryStorage();
   });
 
-  it('has no layers by default', () => {
-    expect(EMPTY_LOOPS).toEqual({ bpm: 90, signature: '4/4', quantize: '1/8', layers: [] });
+  it('has no layers and no cuts by default', () => {
+    expect(EMPTY_LOOPS).toEqual({ bpm: 90, signature: '4/4', quantize: '1/8', cuts: [], layers: [] });
   });
 
   it('loads empty loops when nothing is saved', () => {
@@ -63,13 +63,21 @@ describe('loopStore', () => {
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 
-  it('accepts the bpm limits and drum hits of length 0', () => {
+  it('loads loops saved before bars could be cut, with no cuts', () => {
+    const old = Object.fromEntries(Object.entries(LOOPS).filter(([key]) => key !== 'cuts'));
+    storage.setItem(KEY, JSON.stringify(old));
+    expect(loadLoops(storage)).toEqual({ ...LOOPS, cuts: [] });
+  });
+
+  it('accepts the bpm limits, drum hits of length 0 and cuts from 0', () => {
     saveLoops(storage, withNote({ duration: 0 }));
     expect(loadLoops(storage)).toEqual(withNote({ duration: 0 }));
     saveLoops(storage, withLoops({ bpm: 40 }));
     expect(loadLoops(storage).bpm).toBe(40);
     saveLoops(storage, withLoops({ bpm: 240 }));
     expect(loadLoops(storage).bpm).toBe(240);
+    saveLoops(storage, withLoops({ cuts: [0, 1] }));
+    expect(loadLoops(storage).cuts).toEqual([0, 1]);
   });
 
   it.each([
@@ -81,6 +89,12 @@ describe('loopStore', () => {
     ['a bpm that is text', withLoops({ bpm: '90' })],
     ['an unknown signature', withLoops({ signature: '5/4' })],
     ['an unknown quantize', withLoops({ quantize: '1/32' })],
+    ['cuts that are not an array', withLoops({ cuts: 2 })],
+    ['a negative cut', withLoops({ cuts: [-1] })],
+    ['a fractional cut', withLoops({ cuts: [1.5] })],
+    ['a cut that is text', withLoops({ cuts: ['1'] })],
+    ['cuts that are not ascending', withLoops({ cuts: [3, 1] })],
+    ['a cut repeated', withLoops({ cuts: [2, 2] })],
     ['layers that are not an array', withLoops({ layers: {} })],
     ['a layer that is null', withLoops({ layers: [null] })],
     ['an empty layer name', withLayer({ name: '' })],

@@ -881,14 +881,19 @@ button.toggle[aria-pressed='true'] {
   background: none;
 }
 
+/* the name gives way before the bar count does */
 .track-head > .layer-name {
-  display: block;
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
+  gap: 0.3em;
   white-space: nowrap;
+}
+
+.track-head .layer-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .track-head > input {
@@ -926,7 +931,71 @@ button.toggle[aria-pressed='true'] {
 }
 
 .ruler > li {
+  display: flex;
+}
+
+.ruler button {
+  flex: 1;
+  min-height: 0;
   padding: 4px 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+}
+
+.ruler button:hover {
+  color: var(--text);
+}
+
+.ruler button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--text);
+}
+
+/* the selected bars, over the lanes, each with its delete button at the bottom */
+.bar-marks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--head);
+  right: 0;
+  pointer-events: none;
+}
+
+.bar-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(100% / var(--bars));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.bar-delete {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 26px;
+  min-width: 0;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 16px;
+  line-height: 1;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.bar-delete:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .lane {
@@ -941,6 +1010,16 @@ button.toggle[aria-pressed='true'] {
 
 .lane .note {
   fill: var(--loop);
+}
+
+/* where a pass of the loop begins */
+.lane .pass-start {
+  stroke: color-mix(in srgb, var(--loop) 60%, transparent);
+  vector-effect: non-scaling-stroke;
+}
+
+.track.drum-loop .lane .pass-start {
+  stroke: color-mix(in srgb, var(--drum) 60%, transparent);
 }
 
 .track.drum-loop .lane .pass {
@@ -978,6 +1057,132 @@ button.toggle[aria-pressed='true'] {
   bottom: 0;
   width: 2px;
   background: var(--text);
+}
+
+.lane-button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.lane-button:hover .lane .pass {
+  fill: color-mix(in srgb, var(--loop) 16%, transparent);
+}
+
+.track.editing {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* ---------- piano roll: one loop's notes, editable ---------- */
+
+.piano-roll {
+  display: flex;
+  flex-direction: column;
+  max-height: 40%;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  outline: none;
+}
+
+.piano-roll > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+}
+
+.roll-bars {
+  display: inline-flex;
+  align-items: center;
+  width: 9ch;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: var(--control);
+  font-size: 13px;
+}
+
+.piano-roll .hint {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roll-body {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  overflow-y: auto;
+}
+
+.roll-keys {
+  margin: 0;
+  padding: 0;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  list-style: none;
+}
+
+.roll-keys > li {
+  height: 14px;
+  padding: 0 6px;
+  overflow: hidden;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.roll-keys > li.black {
+  background: var(--bg);
+}
+
+.roll-grid {
+  position: relative;
+}
+
+.roll-grid > svg {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.roll-grid .black-row {
+  fill: var(--bg);
+}
+
+.roll-grid line {
+  stroke: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+
+.roll-grid line.bar {
+  stroke: var(--muted);
+}
+
+.roll-grid .note {
+  fill: var(--loop);
+  stroke: var(--bg);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+
+.piano-roll.drum-loop .roll-grid .note {
+  fill: var(--drum);
+}
+
+.roll-grid .note.selected {
+  fill: var(--accent);
 }
 
 /* ---------- drums ---------- */
@@ -1445,6 +1650,33 @@ button.toggle[aria-pressed='true'] {
 }
 
 /* the notes held down, over the top of the playground */
+/* the beats left before recording, big over the stage */
+.countdown {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  color: var(--accent);
+  font: 160px/1 var(--display);
+  text-shadow: 0 4px 32px var(--bg);
+  transform: translate(-50%, -50%);
+  animation: countdown 0.35s ease-out;
+  pointer-events: none;
+}
+
+@keyframes countdown {
+  from {
+    opacity: 0.4;
+    transform: translate(-50%, -50%) scale(1.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown {
+    animation: none;
+  }
+}
+
 .held {
   position: absolute;
   top: 16px;
