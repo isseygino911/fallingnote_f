@@ -27,8 +27,14 @@ export interface ScoreOptions {
 }
 
 /**
- * A toolkit with the score loaded. The options go in first because Verovio reads `transpose` only
- * while loading. The caller destroys the toolkit.
+ * Space in proportion to duration, so bars of one time signature come out the same length; a bar
+ * too busy for that room grows wider. Verovio reads these only while loading.
+ */
+export const BAR_SPACING = { spacingLinear: 0.05, spacingNonLinear: 1 };
+
+/**
+ * A toolkit with the score loaded. The options go in first because Verovio reads `transpose` and
+ * the spacing only while loading. The caller destroys the toolkit.
  */
 export function openScore(
   createToolkit: () => VerovioToolkit,
@@ -36,7 +42,7 @@ export function openScore(
   options: object = {},
 ): VerovioToolkit {
   const toolkit = createToolkit();
-  toolkit.setOptions(options);
+  toolkit.setOptions({ ...BAR_SPACING, ...options });
   if (!toolkit.loadData(musicXml)) {
     toolkit.destroy();
     throw new Error('the MusicXML could not be read');

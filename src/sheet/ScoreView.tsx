@@ -15,7 +15,7 @@ import { SaveButton } from './SaveButton.tsx';
 import { Score } from './Score.tsx';
 import { SheetNotice } from './SheetNotice.tsx';
 import type { Anchor } from './timemap.ts';
-import { loadVerovio } from './verovio.ts';
+import { loadVerovio, openScore } from './verovio.ts';
 
 interface LoadedScore {
   /** has the MusicXML loaded */
@@ -45,8 +45,7 @@ export function ScoreView({ songId, title, startAt, onRemade }: Props) {
     Promise.all([getScore(songId), getTimemap(songId), loadVerovio()])
       .then(([musicXml, anchors, createToolkit]) => {
         if (cancelled) return;
-        toolkit = createToolkit();
-        if (!toolkit.loadData(musicXml)) throw new Error('the MusicXML could not be read');
+        toolkit = openScore(createToolkit, musicXml);
         setScore({ toolkit, anchors, savePdf: (title) => downloadPdf(createToolkit, musicXml, title) });
       })
       .catch((reason: Error) => {

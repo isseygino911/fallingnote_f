@@ -2,7 +2,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { VerovioToolkit } from 'verovio/esm';
 import { noteAround } from '../sheet/Score.tsx';
-import { loadVerovio } from '../sheet/verovio.ts';
+import { BAR_SPACING, loadVerovio } from '../sheet/verovio.ts';
 import type { TakeNote } from './liveTake.ts';
 import type { ScoreTarget } from './notation.ts';
 import { pieceStart, scoreXml, targetOf, writtenName } from './notation.ts';
@@ -232,6 +232,7 @@ export function SheetPanel(props: Props) {
         return;
       }
       toolkit.setOptions({
+        ...BAR_SPACING,
         scale: SCALE,
         // with svgViewBox, a page this wide in Verovio units is exactly `width` CSS pixels wide
         pageWidth: Math.round((width * 100) / SCALE),
@@ -240,8 +241,6 @@ export function SheetPanel(props: Props) {
         svgViewBox: true,
         header: 'none',
         footer: 'none',
-        // in Edit mode the last line is stretched across too, so its bars are wide enough to drop into
-        minLastJustification: editing ? 0 : 0.8,
       });
       const held = pending.map((note, i) => ({ ...note, id: `h${i}` }));
       toolkit.loadData(scoreXml({ ...sheet, notes: [...sheet.notes, ...held] }, bars));
@@ -250,7 +249,7 @@ export function SheetPanel(props: Props) {
       setDrawn((n) => n + 1);
     });
     return () => cancelAnimationFrame(frame);
-  }, [toolkit, width, sheet, pending, blank, bars, editing, mode, player]);
+  }, [toolkit, width, sheet, pending, blank, bars, mode, player]);
 
   // marks the selection, and finds where the selected note's first written tie is
   useEffect(() => {
