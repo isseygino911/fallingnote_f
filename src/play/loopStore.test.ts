@@ -12,17 +12,31 @@ const LAYER: SavedLayer = {
   bars: 2,
   muted: true,
   solo: false,
+  from: 768,
+  end: 3,
   notes: [
     { tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 },
     { tick: 768, duration: 1, pitch: 3, drum: true, velocity: 1 },
   ],
 };
 
-const LOOPS: SavedLoops = { bpm: 120, signature: '6/8', quantize: '1/16', cuts: [1, 4], layers: [LAYER] };
+const LOOPS: SavedLoops = {
+  bpm: 120,
+  signature: '6/8',
+  quantize: '1/16',
+  cuts: [1, 4],
+  startBar: 2,
+  region: { from: 1, to: 3 },
+  layers: [LAYER],
+};
 
 const withLoops = (change: object) => ({ ...LOOPS, ...change });
+const withRegion = (change: object) => withLoops({ region: { ...LOOPS.region, ...change } });
 const withLayer = (change: object) => withLoops({ layers: [{ ...LAYER, ...change }] });
 const withNote = (change: object) => withLayer({ notes: [{ ...LAYER.notes[0], ...change }] });
+
+/** `object` without the given keys. */
+const without = (object: object, ...keys: string[]) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 
 /** A Storage that keeps its items in memory. */
 function memoryStorage(): Storage {
@@ -40,8 +54,16 @@ describe('loopStore', () => {
     storage = memoryStorage();
   });
 
-  it('has no layers and no cuts by default', () => {
-    expect(EMPTY_LOOPS).toEqual({ bpm: 90, signature: '4/4', quantize: '1/8', cuts: [], layers: [] });
+  it('has no layers, cuts or region and starts at bar 1 by default', () => {
+    expect(EMPTY_LOOPS).toEqual({
+      bpm: 90,
+      signature: '4/4',
+      quantize: '1/8',
+      cuts: [],
+      startBar: 0,
+      region: null,
+      layers: [],
+    });
   });
 
   it('loads empty loops when nothing is saved', () => {
@@ -63,21 +85,31 @@ describe('loopStore', () => {
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 
-  it('loads loops saved before bars could be cut, with no cuts', () => {
-    const old = Object.fromEntries(Object.entries(LOOPS).filter(([key]) => key !== 'cuts'));
+  it('loads loops saved before cuts and clips with no cuts, start at bar 1, no region, and clips from 0 to the end', () => {
+    const old = { ...without(LOOPS, 'cuts', 'startBar', 'region'), layers: [without(LAYER, 'from', 'end')] };
     storage.setItem(KEY, JSON.stringify(old));
-    expect(loadLoops(storage)).toEqual({ ...LOOPS, cuts: [] });
+    expect(loadLoops(storage)).toEqual({
+      ...LOOPS,
+      cuts: [],
+      startBar: 0,
+      region: null,
+      layers: [{ ...LAYER, from: 0, end: null }],
+    });
   });
 
-  it('accepts the bpm limits, drum hits of length 0 and cuts from 0', () => {
+  it('accepts the bpm limits, drum hits of length 0, cuts and start bar from 0, an open clip end and a one bar region', () => {
     saveLoops(storage, withNote({ duration: 0 }));
     expect(loadLoops(storage)).toEqual(withNote({ duration: 0 }));
     saveLoops(storage, withLoops({ bpm: 40 }));
     expect(loadLoops(storage).bpm).toBe(40);
     saveLoops(storage, withLoops({ bpm: 240 }));
     expect(loadLoops(storage).bpm).toBe(240);
-    saveLoops(storage, withLoops({ cuts: [0, 1] }));
-    expect(loadLoops(storage).cuts).toEqual([0, 1]);
+    saveLoops(storage, withLoops({ cuts: [0, 1], startBar: 0 }));
+    expect(loadLoops(storage)).toMatchObject({ cuts: [0, 1], startBar: 0 });
+    saveLoops(storage, withLayer({ from: 0, end: null }));
+    expect(loadLoops(storage).layers[0]).toMatchObject({ from: 0, end: null });
+    saveLoops(storage, withRegion({ from: 0, to: 1 }));
+    expect(loadLoops(storage).region).toEqual({ from: 0, to: 1 });
   });
 
   it.each([
@@ -95,6 +127,15 @@ describe('loopStore', () => {
     ['a cut that is text', withLoops({ cuts: ['1'] })],
     ['cuts that are not ascending', withLoops({ cuts: [3, 1] })],
     ['a cut repeated', withLoops({ cuts: [2, 2] })],
+    ['a negative start bar', withLoops({ startBar: -1 })],
+    ['a fractional start bar', withLoops({ startBar: 1.5 })],
+    ['a start bar that is text', withLoops({ startBar: '1' })],
+    ['a region that is not an object', withLoops({ region: 3 })],
+    ['a region starting before bar 1', withRegion({ from: -1 })],
+    ['a region of no bars', withRegion({ from: 2, to: 2 })],
+    ['a region ending before it starts', withRegion({ from: 3, to: 1 })],
+    ['a fractional region end', withRegion({ to: 2.5 })],
+    ['a region end that is text', withRegion({ to: '3' })],
     ['layers that are not an array', withLoops({ layers: {} })],
     ['a layer that is null', withLoops({ layers: [null] })],
     ['an empty layer name', withLayer({ name: '' })],
@@ -103,6 +144,12 @@ describe('loopStore', () => {
     ['fractional bars', withLayer({ bars: 1.5 })],
     ['a muted flag that is not boolean', withLayer({ muted: 1 })],
     ['a solo flag that is not boolean', withLayer({ solo: 'no' })],
+    ['a negative clip start', withLayer({ from: -768 })],
+    ['a fractional clip start', withLayer({ from: 1.5 })],
+    ['a clip start that is text', withLayer({ from: '0' })],
+    ['a clip end of bar 0', withLayer({ end: 0 })],
+    ['a fractional clip end', withLayer({ end: 2.5 })],
+    ['a clip end that is text', withLayer({ end: '2' })],
     ['notes that are not an array', withLayer({ notes: null })],
     ['a negative tick', withNote({ tick: -1 })],
     ['a fractional tick', withNote({ tick: 0.5 })],

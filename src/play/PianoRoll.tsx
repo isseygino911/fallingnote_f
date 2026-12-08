@@ -279,7 +279,7 @@ export function PianoRoll({
             looper={looper}
             at={(tick) => {
               const loopBar = looper.loopBar(layer, looper.sourceBar(Math.floor(tick / barTicks)));
-              return layer.from === null || loopBar === null ? null : (loopBar * barTicks + (tick % barTicks)) / length;
+              return !layer.playing || loopBar === null ? null : (loopBar * barTicks + (tick % barTicks)) / length;
             }}
           />
         </div>

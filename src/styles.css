@@ -955,6 +955,44 @@ button.toggle[aria-pressed='true'] {
   color: var(--text);
 }
 
+/* where Play starts */
+.ruler > li.start button::before {
+  content: '▸ ';
+  color: var(--accent);
+}
+
+/* the bars Play goes round instead of the whole song */
+.ruler > li.in-region {
+  box-shadow: inset 0 -3px 0 var(--loop);
+}
+
+/* bars after the song's end, heard only while a recording runs on */
+.ruler > li.past-end {
+  opacity: 0.45;
+}
+
+.lane .beyond {
+  opacity: 0.35;
+}
+
+.lane-shift {
+  transition: transform 0.08s;
+}
+
+.lane-button.dragging {
+  cursor: grabbing;
+}
+
+/* where a dragged clip end would trim to */
+.trim-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 /* the selected bars, over the lanes, each with its delete button at the bottom */
 .bar-marks {
   position: absolute;
@@ -1060,7 +1098,9 @@ button.toggle[aria-pressed='true'] {
 }
 
 .lane-button {
+  position: relative;
   display: block;
+  overflow: hidden;
   width: 100%;
   min-height: 0;
   padding: 0;

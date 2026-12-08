@@ -60,14 +60,26 @@ vi.mock('tone', () => ({
 const playNote = vi.fn();
 const onChange = vi.fn();
 
-/** A looper whose count-in is off, so recording starts at once on bar 1. */
+/** A looper whose count-in is off, so recording starts at once on bar 1. Its own setup is not a change to count. */
 function newLooper() {
   const looper = new Looper(playNote, onChange);
   looper.setCountIn(false);
+  onChange.mockClear();
   return looper;
 }
 
-/** Records one note from bar 1 up to tick 400 and presses Done. */
+/** Records one note at transport tick `from`, until `to` is heard, and presses Done. */
+function recordLoopAt(looper: Looper, from: number, to: number, pitch = 60) {
+  looper.record();
+  tone.heardTick = from;
+  looper.noteOn(pitch, 0.8);
+  tone.heardTick = from + 100;
+  looper.noteOff(pitch);
+  tone.heardTick = to;
+  looper.done();
+}
+
+/** Records one note from bar 1 up to tick 400 and presses Done: a one bar loop. */
 function recordOneNote(looper: Looper) {
   looper.record();
   tone.heardTick = 0;
@@ -90,26 +102,40 @@ function looperWithTwoLayers() {
 
 const note = (tick: number, pitch: number): LoopNote => ({ tick, duration: 192, pitch, drum: false, velocity: 1 });
 
-const layerOf = (name: string, bars: number, notes: LoopNote[]): SavedLayer => ({ name, bars, notes, muted: false, solo: false });
+const layerOf = (name: string, bars: number, notes: LoopNote[], clip: Partial<SavedLayer> = {}): SavedLayer => ({
+  name,
+  bars,
+  notes,
+  muted: false,
+  solo: false,
+  from: 0,
+  end: null,
+  ...clip,
+});
 
 /** Two bars: pitches 60 and 61 in the first, 62 and 63 in the second; one note at the start of each bar. */
 const TWO_BARS = layerOf('Two bars', 2, [note(0, 60), note(192, 61), note(BAR, 62), note(BAR + 192, 63)]);
+/** The same, trimmed to run four bars: loop bars 0, 1, 0, 1. */
+const FOUR_BARS = { ...TWO_BARS, end: 4 };
 const BASS = layerOf('Bass', 1, [note(0, 60)]);
 const LEAD = layerOf('Lead', 1, [note(0, 72)]);
 
 /** 120 bpm, so a 192-tick note is half a second. */
-const loopsOf = (layers: SavedLayer[], cuts: number[] = []): SavedLoops => ({
+const loopsOf = (layers: SavedLayer[], extra: Partial<SavedLoops> = {}): SavedLoops => ({
   bpm: 120,
   signature: '4/4',
   quantize: '1/8',
-  cuts,
+  cuts: [],
+  startBar: 0,
+  region: null,
   layers,
+  ...extra,
 });
 
-/** A looper restored from `layers` and playing them from bar 1. */
-function playingLooper(layers: SavedLayer[], cuts: number[] = []) {
+/** A looper restored from `layers` and playing them from the start bar. */
+function playingLooper(layers: SavedLayer[], extra: Partial<SavedLoops> = {}) {
   const looper = newLooper();
-  looper.restore(loopsOf(layers, cuts));
+  looper.restore(loopsOf(layers, extra));
   looper.playAll();
   onChange.mockClear();
   return looper;
@@ -136,6 +162,9 @@ function barPitches(tick: number) {
   for (let at = tick; at < tick + BAR; at += STEP) fireStep(at);
   return pitches();
 }
+
+/** Plays the transport's first `count` bars one after the other, as it would, and answers the pitches of each. */
+const songPitches = (count: number) => Array.from({ length: count }, (_, bar) => barPitches(bar * BAR));
 
 /** Lets the metronome's beat at transport tick `tick` come round, and answers what the looper shows. */
 function beatAt(looper: Looper, tick: number) {
@@ -230,6 +259,24 @@ describe('Looper', () => {
       expect(looper.recording).toBe('count-in');
       expect(tone.transport.scheduleOnce).toHaveBeenCalledWith(expect.any(Function), `${3 * BAR}i`);
     });
+
+    it('puts the bar recording starts on at the start bar: the count-in is the bar before it', () => {
+      const looper = new Looper(playNote, onChange);
+      looper.setStart(2);
+      looper.record();
+      tone.heardTick = 0;
+      expect(looper.heardTick()).toBe(BAR);
+      tone.heardTick = BAR;
+      expect(looper.heardTick()).toBe(2 * BAR);
+    });
+
+    it('puts the first bar recording starts on at the start bar with the count-in off', () => {
+      const looper = newLooper();
+      looper.setStart(1);
+      looper.record();
+      tone.heardTick = 0;
+      expect(looper.heardTick()).toBe(BAR);
+    });
   });
 
   describe('count-in', () => {
@@ -304,75 +351,217 @@ describe('Looper', () => {
       expect(layer.notes[0]).toMatchObject({ pitch: 60, drum: false, velocity: 0.8 });
     });
 
-    it('counts a first loop from bar 1: it starts from 0', () => {
+    it('makes a first loop a clip from bar 1 to the song end', () => {
       const looper = newLooper();
       recordOneNote(looper);
-      expect(looper.layers[0].from).toBe(0);
+      expect(looper.layers[0]).toMatchObject({ from: 0, end: null });
     });
   });
 
-  describe('bar 1 is where the first loop begins', () => {
-    /** One loop playing; the transport's bar 1 is where it began, at tick BAR. */
-    function looperWithFirstLoop() {
+  describe('recording over a loop', () => {
+    /** A two bar loop recorded from bar 1, still playing. */
+    function looperWithTwoBarLoop() {
       const looper = newLooper();
-      recordOneNote(looper);
+      recordLoopAt(looper, 0, 1000);
       return looper;
     }
 
-    /** Records a second loop over the first, from the bar line at tick 2*BAR. */
-    function recordSecondLoop(looper: Looper) {
+    it('aligns a two bar loop recorded at bar 3 of the timeline with bar 1: from 0', () => {
+      const looper = looperWithTwoBarLoop();
       tone.transport.ticks = 800;
-      looper.record();
-      tone.heardTick = 2 * BAR;
-      looper.noteOn(64, 0.8);
-      tone.heardTick = 2 * BAR + 100;
-      looper.noteOff(64);
-      tone.heardTick = 2 * BAR + 400;
-      looper.done();
-    }
-
-    it('counts the heard tick from there', () => {
-      const looper = looperWithFirstLoop();
-      tone.heardTick = BAR + 232;
-      expect(looper.heardTick()).toBe(232);
-      tone.heardTick = 400;
-      expect(looper.heardTick()).toBe(400 - BAR);
+      recordLoopAt(looper, 2 * BAR, 2 * BAR + 1000, 64);
+      expect(looper.layers[1]).toMatchObject({ bars: 2, from: 0, end: null, playing: true });
     });
 
-    it('keeps it for a loop recorded while the first plays', () => {
-      const looper = looperWithFirstLoop();
-      recordSecondLoop(looper);
-      expect(looper.layers).toHaveLength(2);
-      expect(looper.layers[0].from).toBe(0);
-      expect(looper.layers[1].from).toBe(2 * BAR);
-      expect(looper.heardTick()).toBe(BAR + 400);
+    it('starts a two bar loop recorded at an odd bar from its second bar', () => {
+      const looper = looperWithTwoBarLoop();
+      tone.transport.ticks = 0;
+      recordLoopAt(looper, BAR, BAR + 1000, 64);
+      expect(looper.layers[1].from).toBe(BAR);
     });
 
-    it('starts the second loop from the source bar of its timeline bar', () => {
-      const looper = looperWithFirstLoop();
+    it('aligns by the source bar it was recorded in when bars are cut', () => {
+      const looper = looperWithTwoBarLoop();
       looper.deleteBars([1]);
-      recordSecondLoop(looper);
-      expect(looper.layers[1].from).toBe(3 * BAR);
+      tone.transport.ticks = 800;
+      recordLoopAt(looper, 2 * BAR, 2 * BAR + 1000, 64);
+      // timeline bar 2 is source bar 3
+      expect(looper.layers[1].from).toBe(BAR);
     });
 
-    it('shows a beat before it as counting in, with no beats to count down', () => {
-      const looper = looperWithFirstLoop();
-      expect(beatAt(looper, 2 * 192)).toMatchObject({ bar: 0, beat: 3, countIn: true, left: null });
-    });
-
-    it('numbers the bars of a beat from it', () => {
-      const looper = looperWithFirstLoop();
-      expect(beatAt(looper, BAR + 192)).toMatchObject({ bar: 1, beat: 2, countIn: false, left: null });
-      expect(beatAt(looper, 2 * BAR)).toMatchObject({ bar: 2, beat: 1, countIn: false, left: null });
-    });
-
-    it('goes back to the start of the transport after Stop all and Play all', () => {
-      const looper = looperWithFirstLoop();
+    it('sounds both loops every time round when they are aligned', () => {
+      const looper = looperWithTwoBarLoop();
+      tone.transport.ticks = 800;
+      recordLoopAt(looper, 2 * BAR, 2 * BAR + 1000, 64);
       looper.stopAll();
       looper.playAll();
-      tone.heardTick = 500;
-      expect(looper.layers[0].from).toBe(0);
-      expect(looper.heardTick()).toBe(500);
+      expect(songPitches(3)).toEqual([[60, 64], [], [60, 64]]);
+    });
+
+    it('brings in a loop recorded at an odd bar at that bar, every time round', () => {
+      const looper = looperWithTwoBarLoop();
+      tone.transport.ticks = 0;
+      recordLoopAt(looper, BAR, BAR + 1000, 64);
+      looper.stopAll();
+      looper.playAll();
+      expect(songPitches(3)).toEqual([[60], [64], [60]]);
+    });
+
+    it('grows the song when a longer loop is recorded', () => {
+      const looper = looperWithTwoBarLoop();
+      looper.stopAll();
+      expect(looper.songEnd).toBe(2);
+      recordLoopAt(looper, 0, 2 * BAR + 400, 64);
+      expect(looper.layers[1].bars).toBe(3);
+      expect(looper.songEnd).toBe(3);
+      expect(looper.loop).toEqual({ from: 0, to: 3 });
+    });
+  });
+
+  describe('the song', () => {
+    it('has no end with no layers', () => {
+      expect(newLooper().songEnd).toBeNull();
+      expect(newLooper().loop).toBeNull();
+    });
+
+    it('is one pass of a loop long: a two bar loop alone is a two bar song', () => {
+      const looper = playingLooper([TWO_BARS]);
+      expect(looper.songEnd).toBe(2);
+      expect(looper.loop).toEqual({ from: 0, to: 2 });
+    });
+
+    it('ends where the last clip does', () => {
+      expect(playingLooper([BASS, TWO_BARS]).songEnd).toBe(2);
+      expect(playingLooper([BASS, { ...TWO_BARS, end: 5 }]).songEnd).toBe(5);
+      expect(playingLooper([{ ...BASS, from: 3 * BAR }]).songEnd).toBe(4);
+    });
+
+    it('is shorter by the bars cut from before its end', () => {
+      expect(playingLooper([{ ...TWO_BARS, end: 5 }], { cuts: [1] }).songEnd).toBe(4);
+    });
+
+    it('goes round from the start bar to its end', () => {
+      const looper = playingLooper([FOUR_BARS]);
+      looper.setStart(1);
+      expect(looper.loop).toEqual({ from: 1, to: 4 });
+    });
+
+    it('has nothing to go round when the start bar is at or after its end', () => {
+      const looper = playingLooper([TWO_BARS]);
+      looper.setStart(2);
+      expect(looper.loop).toBeNull();
+    });
+
+    it('goes round the region instead when there is one', () => {
+      const looper = playingLooper([FOUR_BARS]);
+      looper.setRegion({ from: 1, to: 3 });
+      expect(looper.loop).toEqual({ from: 1, to: 3 });
+      looper.setRegion(null);
+      expect(looper.loop).toEqual({ from: 0, to: 4 });
+    });
+
+    it('goes back to bar 1 at the end: a beat at the end of a two bar song shows bar 1', () => {
+      const looper = playingLooper([TWO_BARS]);
+      expect(beatAt(looper, 2 * BAR - 192)).toMatchObject({ bar: 2, beat: 4 });
+      expect(beatAt(looper, 2 * BAR)).toMatchObject({ bar: 1, beat: 1, countIn: false, left: null });
+    });
+
+    it('plays the bars of a two bar loop and then round again', () => {
+      playingLooper([TWO_BARS]);
+      expect(songPitches(4)).toEqual([
+        [60, 61],
+        [62, 63],
+        [60, 61],
+        [62, 63],
+      ]);
+    });
+
+    it('does not go round while counting in or recording, so a recording can run past the end', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      looper.record();
+      expect(looper.recording).toBe('count-in');
+      expect(beatAt(looper, 3 * BAR)).toMatchObject({ bar: 4, beat: 1 });
+    });
+
+    it('says where on the timeline is being heard, without going round', () => {
+      const looper = playingLooper([TWO_BARS]);
+      fireStep(2 * BAR);
+      tone.heardTick = 2 * BAR + 100;
+      expect(looper.heardTick()).toBe(100);
+    });
+  });
+
+  describe('start bar and region', () => {
+    it('sets the start bar, never before bar 1, and reports the change', () => {
+      const looper = newLooper();
+      looper.setStart(2);
+      expect(looper.startBar).toBe(2);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      looper.setStart(-3);
+      expect(looper.startBar).toBe(0);
+    });
+
+    it('plays from the start bar', () => {
+      const looper = newLooper();
+      looper.restore(loopsOf([FOUR_BARS]));
+      looper.setStart(1);
+      looper.playAll();
+      expect(barPitches(0)).toEqual([62, 63]);
+      tone.heardTick = 0;
+      expect(looper.heardTick()).toBe(BAR);
+    });
+
+    it('goes round from the start bar, not from bar 1', () => {
+      const looper = newLooper();
+      looper.restore(loopsOf([FOUR_BARS]));
+      looper.setStart(1);
+      looper.playAll();
+      expect(songPitches(4)).toEqual([
+        [62, 63],
+        [60, 61],
+        [62, 63],
+        [62, 63],
+      ]);
+    });
+
+    it('starts a stopped transport from the start bar when a layer is switched on', () => {
+      const looper = newLooper();
+      looper.restore(loopsOf([FOUR_BARS]));
+      looper.setStart(1);
+      looper.toggleLayer(looper.layers[0].id);
+      expect(tone.transport.start).toHaveBeenCalled();
+      tone.heardTick = 0;
+      expect(looper.heardTick()).toBe(BAR);
+    });
+
+    it('plays from the start of the region and goes round it', () => {
+      const looper = newLooper();
+      looper.restore(loopsOf([FOUR_BARS], { startBar: 3 }));
+      looper.setRegion({ from: 1, to: 3 });
+      looper.playAll();
+      expect(songPitches(3)).toEqual([
+        [62, 63],
+        [60, 61],
+        [62, 63],
+      ]);
+    });
+
+    it('sets a region and reports the change', () => {
+      const looper = newLooper();
+      looper.setRegion({ from: 1, to: 3 });
+      expect(looper.region).toEqual({ from: 1, to: 3 });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['empty', { from: 2, to: 2 }],
+      ['backwards', { from: 3, to: 1 }],
+    ])('clears the region when it is %s', (_name, region) => {
+      const looper = newLooper();
+      looper.setRegion({ from: 1, to: 3 });
+      looper.setRegion(region);
+      expect(looper.region).toBeNull();
     });
   });
 
@@ -465,36 +654,27 @@ describe('Looper', () => {
       return { looper, id: looper.layers[0].id };
     }
 
-    it('stops a playing layer when toggled', () => {
+    it('switches a playing layer off at once, keeping where its clip is', () => {
       const { looper, id } = looperWithLayer();
+      looper.moveClip(id, 1);
       looper.toggleLayer(id);
-      expect(looper.layers[0].playing).toBe(false);
-      expect(looper.layers[0].from).toBeNull();
+      expect(looper.layers[0]).toMatchObject({ playing: false, from: BAR });
     });
 
-    it('restarts a stopped layer at the next bar line while the transport runs', () => {
+    it('switches a stopped layer on while the transport runs, without restarting it', () => {
       const { looper, id } = looperWithLayer();
       looper.toggleLayer(id);
-      tone.transport.ticks = 800;
+      tone.transport.start.mockClear();
       looper.toggleLayer(id);
-      expect(looper.layers[0].playing).toBe(true);
-      // the first loop began at tick BAR, which is bar 1; the next bar line, 2*BAR, is bar 2
-      expect(looper.layers[0].from).toBe(BAR);
+      expect(looper.layers[0]).toMatchObject({ playing: true, from: 0 });
+      expect(tone.transport.start).not.toHaveBeenCalled();
     });
 
-    it('restarts it from the source bar of the next bar line when bars are cut', () => {
-      const { looper, id } = looperWithLayer();
-      looper.deleteBars([1]);
-      looper.toggleLayer(id);
-      tone.transport.ticks = 800;
-      looper.toggleLayer(id);
-      expect(looper.layers[0].from).toBe(2 * BAR);
-    });
-
-    it('starts a stopped layer from 0 while the transport is stopped', () => {
+    it('starts a stopped transport when a layer is switched on', () => {
       const looper = looperWithTwoLayers();
       looper.toggleLayer(looper.layers[0].id);
-      expect(looper.layers[0]).toMatchObject({ playing: true, from: 0 });
+      expect(looper.layers.map((layer) => layer.playing)).toEqual([true, false]);
+      expect(tone.transport.start).toHaveBeenCalled();
     });
 
     it('renames a layer, trimming the name', () => {
@@ -548,24 +728,14 @@ describe('Looper', () => {
       expect(tone.transport.scheduleOnce).not.toHaveBeenCalled();
     });
 
-    it.each([
-      [0, [60, 61]],
-      [BAR, [62, 63]],
-      [2 * BAR, [60, 61]],
-      [3 * BAR, [62, 63]],
-    ])('plays the right bar of a two bar loop at tick %i', (tick, expected) => {
-      playingLooper([TWO_BARS]);
-      expect(barPitches(tick)).toEqual(expected);
-    });
-
     it('plays the notes of every playing layer', () => {
       playingLooper([BASS, LEAD]);
       expect(barPitches(0)).toEqual([60, 72]);
     });
 
-    it('plays loop bars 0, 1, 1, 0 on timeline bars 0 to 3 when source bar 2 is cut', () => {
-      playingLooper([TWO_BARS], [2]);
-      expect([0, 1, 2, 3].map((bar) => barPitches(bar * BAR))).toEqual([
+    it('plays loop bars 0, 1, 1 on timeline bars 0 to 2 when source bar 2 is cut, then round again', () => {
+      playingLooper([FOUR_BARS], { cuts: [2] });
+      expect(songPitches(4)).toEqual([
         [60, 61],
         [62, 63],
         [62, 63],
@@ -573,11 +743,18 @@ describe('Looper', () => {
       ]);
     });
 
-    it('plays nothing before bar 1', () => {
-      const looper = newLooper();
-      recordOneNote(looper);
-      expect(barPitches(0)).toEqual([]);
-      expect(barPitches(BAR)).toEqual([60]);
+    it('plays a clip only from its start bar', () => {
+      playingLooper([BASS, { ...LEAD, from: BAR, end: 3 }]);
+      expect(songPitches(3)).toEqual([[60], [60, 72], [60, 72]]);
+    });
+
+    it('stops a clip at its end', () => {
+      playingLooper([BASS, { ...LEAD, end: 1 }, { ...TWO_BARS, name: 'Long', end: 3 }]);
+      expect(songPitches(3)).toEqual([
+        [60, 72, 60, 61],
+        [60, 62, 63],
+        [60, 60, 61],
+      ]);
     });
 
     it('plays nothing of a stopped layer', () => {
@@ -606,7 +783,7 @@ describe('Looper', () => {
       expect(pitches()).toEqual([60]);
     });
 
-    it('stops playing a layer at the very next step once it is stopped', () => {
+    it('stops playing a layer at the very next step once it is switched off', () => {
       const looper = playingLooper([TWO_BARS]);
       fireStep(0);
       looper.toggleLayer(looper.layers[0].id);
@@ -624,11 +801,11 @@ describe('Looper', () => {
   });
 
   describe('cuts', () => {
-    const CUT = loopsOf([TWO_BARS], [1, 3]);
+    const CUT = loopsOf([TWO_BARS], { cuts: [1, 3] });
 
-    function looperWithLayer(cuts: number[] = []) {
+    function looperWithLayer(extra: Partial<SavedLoops> = {}) {
       const looper = newLooper();
-      looper.restore(loopsOf([TWO_BARS], cuts));
+      looper.restore(loopsOf([TWO_BARS], extra));
       onChange.mockClear();
       return looper;
     }
@@ -650,10 +827,21 @@ describe('Looper', () => {
 
     it.each([
       [0, 0],
+      [2, 1],
+      [4, 2],
+      [5, 3],
+    ])('puts source bar %i at timeline bar %i with bars 1 and 3 cut', (source, bar) => {
+      const looper = newLooper();
+      looper.restore(CUT);
+      expect(looper.timelineBar(source)).toBe(bar);
+    });
+
+    it.each([
+      [0, 0],
       [1, 1],
       [2, 0],
       [5, 1],
-    ])('plays bar %i of source from loop bar %i for a layer that has not started', (source, expected) => {
+    ])('plays bar %i of source from loop bar %i for a clip from bar 1', (source, expected) => {
       const looper = looperWithLayer();
       expect(looper.loopBar(looper.layers[0], source)).toBe(expected);
     });
@@ -662,9 +850,18 @@ describe('Looper', () => {
       [1, null],
       [2, 0],
       [3, 1],
-    ])('plays source bar %i from loop bar %s for a layer started at source bar 2', (source, expected) => {
+    ])('plays source bar %i from loop bar %s for a clip from source bar 2', (source, expected) => {
       const looper = looperWithLayer();
       expect(looper.loopBar({ ...looper.layers[0], from: 2 * BAR }, source)).toBe(expected);
+    });
+
+    it.each([
+      [1, 1],
+      [2, null],
+      [3, null],
+    ])('plays source bar %i from loop bar %s for a clip ending before source bar 2', (source, expected) => {
+      const looper = looperWithLayer();
+      expect(looper.loopBar({ ...looper.layers[0], end: 2 }, source)).toBe(expected);
     });
 
     it('cuts several bars at once as one step, by the source bars they play', () => {
@@ -675,9 +872,22 @@ describe('Looper', () => {
     });
 
     it('maps the bars through the cuts already made', () => {
-      const looper = looperWithLayer([1]);
+      const looper = looperWithLayer({ cuts: [1] });
       looper.deleteBars([0, 2]);
       expect(looper.cuts).toEqual([0, 1, 3]);
+    });
+
+    it('moves the start bar and the region up with the bars cut before them', () => {
+      const looper = looperWithLayer({ startBar: 3, region: { from: 1, to: 4 } });
+      looper.deleteBars([0, 2]);
+      expect(looper.startBar).toBe(1);
+      expect(looper.region).toEqual({ from: 0, to: 2 });
+    });
+
+    it('drops a region whose bars are all cut', () => {
+      const looper = looperWithLayer({ region: { from: 1, to: 2 } });
+      looper.deleteBars([1]);
+      expect(looper.region).toBeNull();
     });
 
     it('cuts nothing for no bars', () => {
@@ -687,16 +897,103 @@ describe('Looper', () => {
       expect(looper.canRevert).toBe(false);
       expect(onChange).not.toHaveBeenCalled();
     });
+  });
 
-    it('cannot revert before a delete', () => {
-      const looper = looperWithLayer();
+  describe('clips', () => {
+    function looperWithClip(extra: Partial<SavedLoops> = {}) {
+      const looper = newLooper();
+      looper.restore(loopsOf([TWO_BARS], extra));
+      onChange.mockClear();
+      return { looper, id: looper.layers[0].id, layer: looper.layers[0] };
+    }
+
+    it('moves a clip by whole bars, with its end, and reports the change', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.moveClip(id, 2);
+      expect(layer).toMatchObject({ from: 2 * BAR, end: null });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      looper.setClipEnd(id, 5);
+      looper.moveClip(id, -1);
+      expect(layer).toMatchObject({ from: BAR, end: 4 });
+    });
+
+    it('never moves a clip before bar 1', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.moveClip(id, 2);
+      looper.setClipEnd(id, 5);
+      looper.moveClip(id, -5);
+      expect(layer).toMatchObject({ from: 0, end: 3 });
+    });
+
+    it('does nothing for a move that goes nowhere or an unknown clip', () => {
+      const { looper, id } = looperWithClip();
+      looper.moveClip(id, 0);
+      looper.moveClip(id, -1);
+      looper.moveClip(99, 1);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(looper.canRevert).toBe(false);
+    });
+
+    it('ends a clip before a timeline bar, and lets it run on with null', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.setClipEnd(id, 3);
+      expect(layer.end).toBe(3);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      looper.setClipEnd(id, null);
+      expect(layer.end).toBeNull();
+    });
+
+    it('ends a clip in source bars when bars are cut', () => {
+      const { looper, id, layer } = looperWithClip({ cuts: [1] });
+      looper.setClipEnd(id, 3);
+      // timeline bars 0, 1, 2 are source bars 0, 2, 3
+      expect(layer.end).toBe(4);
+    });
+
+    it('keeps at least one bar in a clip', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.setClipEnd(id, 0);
+      expect(layer.end).toBe(1);
+      looper.moveClip(id, 2);
+      looper.setClipEnd(id, null);
+      looper.setClipEnd(id, 1);
+      expect(layer.end).toBe(3);
+    });
+
+    it('does nothing for an end it has already or an unknown clip', () => {
+      const { looper, id } = looperWithClip();
+      looper.setClipEnd(id, null);
+      looper.setClipEnd(99, 3);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(looper.canRevert).toBe(false);
+    });
+
+    it('moves the song end with its clips', () => {
+      const { looper, id } = looperWithClip();
+      looper.moveClip(id, 2);
+      expect(looper.songEnd).toBe(4);
+      looper.setClipEnd(id, 3);
+      expect(looper.songEnd).toBe(3);
+    });
+  });
+
+  describe('revert', () => {
+    function looperWithClip(extra: Partial<SavedLoops> = {}) {
+      const looper = newLooper();
+      looper.restore(loopsOf([TWO_BARS], extra));
+      onChange.mockClear();
+      return { looper, id: looper.layers[0].id, layer: looper.layers[0] };
+    }
+
+    it('cannot revert before a change', () => {
+      const { looper } = looperWithClip();
       expect(looper.canRevert).toBe(false);
       looper.revert();
       expect(onChange).not.toHaveBeenCalled();
     });
 
     it('reverts the last delete, one step at a time', () => {
-      const looper = looperWithLayer();
+      const { looper } = looperWithClip();
       looper.deleteBars([1]);
       looper.deleteBars([1]);
       expect(looper.cuts).toEqual([1, 2]);
@@ -712,10 +1009,48 @@ describe('Looper', () => {
     });
 
     it('reverts a delete of several bars as one step', () => {
-      const looper = looperWithLayer();
+      const { looper } = looperWithClip();
       looper.deleteBars([1, 3]);
       looper.revert();
       expect(looper.cuts).toEqual([]);
+    });
+
+    it('puts back the start bar and region a delete moved', () => {
+      const { looper } = looperWithClip({ startBar: 3, region: { from: 1, to: 2 } });
+      looper.deleteBars([0, 1]);
+      expect(looper.region).toBeNull();
+      looper.revert();
+      expect(looper).toMatchObject({ startBar: 3, region: { from: 1, to: 2 } });
+    });
+
+    it('leaves the start bar and region as they are now when it undoes a move or a trim', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.setClipEnd(id, 3);
+      looper.setStart(2);
+      looper.setRegion({ from: 1, to: 2 });
+      looper.revert();
+      expect(layer.end).toBeNull();
+      expect(looper).toMatchObject({ startBar: 2, region: { from: 1, to: 2 } });
+      looper.moveClip(id, 1);
+      looper.setStart(3);
+      looper.revert();
+      expect(layer.from).toBe(0);
+      expect(looper.startBar).toBe(3);
+    });
+
+    it('reverts a move, then a trim, then a delete, in turn', () => {
+      const { looper, id, layer } = looperWithClip();
+      looper.moveClip(id, 2);
+      looper.setClipEnd(id, 5);
+      looper.deleteBars([0]);
+      looper.revert();
+      expect(looper.cuts).toEqual([]);
+      expect(layer).toMatchObject({ from: 2 * BAR, end: 5 });
+      looper.revert();
+      expect(layer).toMatchObject({ from: 2 * BAR, end: null });
+      looper.revert();
+      expect(layer).toMatchObject({ from: 0, end: null });
+      expect(looper.canRevert).toBe(false);
     });
   });
 
@@ -741,11 +1076,11 @@ describe('Looper', () => {
       expect(looper.snapshot().layers[0]).toMatchObject(EDITED);
     });
 
-    it('does not start, stop or restart the layer', () => {
+    it('does not start, stop or move the layer', () => {
       const { looper, layer } = looperWithLayer();
-      const { id, playing, from, drums } = layer;
+      const { id, playing, from, end, drums } = layer;
       looper.setLoop(id, EDITED);
-      expect(layer).toMatchObject({ id, playing, from, drums });
+      expect(layer).toMatchObject({ id, playing, from, end, drums });
     });
 
     it('is heard from the very next step', () => {
@@ -856,24 +1191,32 @@ describe('Looper', () => {
   });
 
   describe('stopAll and playAll', () => {
-    it('stops the transport and marks every layer stopped', () => {
+    it('stops the transport and every layer, keeping where each clip is', () => {
       const looper = looperWithTwoLayers();
+      looper.moveClip(looper.layers[1].id, 1);
       looper.playAll();
       tone.transport.stop.mockClear();
       looper.stopAll();
       expect(tone.transport.stop).toHaveBeenCalled();
       expect(looper.layers.map((layer) => layer.playing)).toEqual([false, false]);
-      expect(looper.layers.map((layer) => layer.from)).toEqual([null, null]);
+      expect(looper.layers.map((layer) => layer.from)).toEqual([0, BAR]);
     });
 
-    it('restarts every layer at 0', () => {
+    it('plays every layer, each clip where it is', () => {
       const looper = looperWithTwoLayers();
+      looper.moveClip(looper.layers[1].id, 1);
       expect(looper.layers.map((layer) => layer.playing)).toEqual([false, false]);
       tone.transport.start.mockClear();
       looper.playAll();
       expect(looper.layers.map((layer) => layer.playing)).toEqual([true, true]);
-      expect(looper.layers.map((layer) => layer.from)).toEqual([0, 0]);
+      expect(looper.layers.map((layer) => layer.from)).toEqual([0, BAR]);
       expect(tone.transport.start).toHaveBeenCalled();
+    });
+
+    it('does nothing without layers', () => {
+      const looper = newLooper();
+      looper.playAll();
+      expect(tone.transport.start).not.toHaveBeenCalled();
     });
   });
 
@@ -905,47 +1248,44 @@ describe('Looper', () => {
       signature: '3/4',
       quantize: '1/16',
       cuts: [1, 3],
+      startBar: 1,
+      region: { from: 1, to: 3 },
       layers: [
-        {
-          name: 'Bass',
-          bars: 2,
-          muted: true,
-          solo: false,
-          notes: [{ tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 }],
-        },
-        {
-          name: 'Kick',
-          bars: 1,
-          muted: false,
-          solo: true,
-          notes: [{ tick: 96, duration: 1, pitch: 2, drum: true, velocity: 1 }],
-        },
+        layerOf('Bass', 2, [{ tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 }], { muted: true, from: BAR, end: null }),
+        layerOf('Kick', 1, [{ tick: 96, duration: 1, pitch: 2, drum: true, velocity: 1 }], { solo: true, from: 0, end: 3 }),
       ],
     };
 
-    /** The same loops in 4/4 and uncut, to play through bars of BAR ticks. */
-    const SAVED_4_4: SavedLoops = { ...SAVED, signature: '4/4', cuts: [] };
+    /** The same loops in 4/4 and uncut, from bar 1 with no region, to play through bars of BAR ticks. */
+    const SAVED_4_4: SavedLoops = { ...SAVED, signature: '4/4', cuts: [], startBar: 0, region: null };
 
-    it('snapshots the tempo, meter, quantize and the layers worth saving', () => {
+    it('snapshots the tempo, meter, quantize, cuts, start bar, region and the layers worth saving', () => {
       const looper = newLooper();
       looper.setBpm(110);
       looper.setQuantize('1/4');
       recordOneNote(looper);
       looper.toggleMute(looper.layers[0].id);
+      looper.setStart(1);
+      looper.setRegion({ from: 0, to: 1 });
+      looper.deleteBars([2, 5]);
       const [layer] = looper.layers;
       expect(looper.snapshot()).toEqual({
         bpm: 110,
         signature: '4/4',
         quantize: '1/4',
-        cuts: [],
-        layers: [{ name: 'Loop 1', bars: 1, notes: layer.notes, muted: true, solo: false }],
+        cuts: [2, 5],
+        startBar: 1,
+        region: { from: 0, to: 1 },
+        layers: [{ name: 'Loop 1', bars: 1, notes: layer.notes, muted: true, solo: false, from: 0, end: null }],
       });
     });
 
-    it('snapshots the cuts', () => {
+    it('snapshots where a moved or trimmed clip is', () => {
       const looper = newLooper();
-      looper.deleteBars([2, 5]);
-      expect(looper.snapshot().cuts).toEqual([2, 5]);
+      recordOneNote(looper);
+      looper.moveClip(looper.layers[0].id, 2);
+      looper.setClipEnd(looper.layers[0].id, 5);
+      expect(looper.snapshot().layers[0]).toMatchObject({ from: 2 * BAR, end: 5 });
     });
 
     it('restores the tempo, meter and quantize', () => {
@@ -955,20 +1295,20 @@ describe('Looper', () => {
       expect(tone.transport.bpm.value).toBe(120);
     });
 
-    it('restores the cuts, with nothing to revert', () => {
+    it('restores the cuts, start bar and region, with nothing to revert', () => {
       const looper = newLooper();
       looper.deleteBars([0]);
       looper.restore(SAVED);
-      expect(looper.cuts).toEqual([1, 3]);
+      expect(looper).toMatchObject({ cuts: [1, 3], startBar: 1, region: { from: 1, to: 3 } });
       expect(looper.canRevert).toBe(false);
     });
 
-    it('rebuilds the layers stopped, with their name, bars, notes and flags', () => {
+    it('rebuilds the layers stopped, with their name, bars, notes, flags and clip', () => {
       const looper = newLooper();
       looper.restore(SAVED);
       expect(looper.layers).toHaveLength(2);
-      expect(looper.layers[0]).toMatchObject({ ...SAVED.layers[0], drums: false, playing: false, from: null });
-      expect(looper.layers[1]).toMatchObject({ ...SAVED.layers[1], drums: true, playing: false, from: null });
+      expect(looper.layers[0]).toMatchObject({ ...SAVED.layers[0], drums: false, playing: false });
+      expect(looper.layers[1]).toMatchObject({ ...SAVED.layers[1], drums: true, playing: false });
       expect(looper.layers[0].id).not.toBe(looper.layers[1].id);
     });
 

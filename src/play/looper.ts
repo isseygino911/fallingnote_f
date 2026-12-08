@@ -17,8 +17,23 @@ export interface Layer {
   /** silenced without stopping */
   muted: boolean;
   solo: boolean;
-  /** the tick, counted from bar 1, the loop last started from; null while stopped */
-  from: number | null;
+  /** the source tick its first pass begins at, a bar line; the clip starts here */
+  from: number;
+  /** the source bar its clip ends before; null to run to the song's end */
+  end: number | null;
+}
+
+/** Bars from `from` up to, not including, `to`. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** What Revert puts back; the start bar and region only after a delete, which moved them. */
+interface Arrangement {
+  cuts: number[];
+  marks?: { startBar: number; region: Span | null };
+  clips: Map<number, Pick<Layer, 'from' | 'end'>>;
 }
 
 /** Counting in also covers waiting for the next bar line while loops play. */
@@ -45,6 +60,10 @@ export type PlayNote = (note: LoopNote, seconds: number, time: number) => void;
  * Bars are counted two ways. A *timeline* bar is one as heard, from bar 1 (0
  * here). A *source* bar is one of the loops' endless repeats; cutting a bar from
  * the timeline drops one source bar, so later ones come a bar sooner.
+ *
+ * Each layer is a clip on the timeline. The song ends where the last clip does
+ * (an untrimmed clip counts one pass), and Play goes round from the start bar
+ * to that end, or round the loop region when one is set.
  */
 export class Looper {
   bpm = 90;
@@ -56,6 +75,10 @@ export class Looper {
   layers: Layer[] = [];
   /** source bars cut from the timeline, ascending */
   cuts: number[] = [];
+  /** the timeline bar Play starts from */
+  startBar = 0;
+  /** timeline bars Play goes round instead of the whole song */
+  region: Span | null = null;
   /** the beat last heard; null while stopped */
   beat: Beat | null = null;
   /** the metronome runs for the sheet alone, not for loops or a recording */
@@ -67,14 +90,14 @@ export class Looper {
   /** tick of the bar line recording starts on */
   private recordFrom = 0;
   /**
-   * The transport tick counted as bar 1: 0, or where the first loop began, so
-   * the count-in and the bars it was recorded in are not left as empty bars.
+   * Where the timeline is at transport ticks: from each anchor on, it runs
+   * with the transport. Play adds one at the start; going round adds one.
    */
-  private origin = 0;
+  private anchors = [{ tick: 0, pos: 0 }];
   private recordStartId: number | undefined;
   private stepId: number | undefined;
-  /** the cuts before each delete, for Revert */
-  private cutHistory: number[][] = [];
+  /** the arrangement before each change Revert can undo */
+  private history: Arrangement[] = [];
   private takes: Take[] = [];
   private lastId = 0;
 
@@ -134,13 +157,13 @@ export class Looper {
   private onStep = (time: number) => {
     const { barTicks } = this.meter;
     const step = this.step;
-    const heard = Math.round(this.transport.getTicksAtTime(time)) - this.origin;
+    const heard = this.position(Math.round(this.transport.getTicksAtTime(time)), true);
     if (heard < 0) return;
     const source = this.sourceBar(Math.floor(heard / barTicks));
     const into = heard % barTicks;
     for (const layer of this.layers) {
       const loopBar = this.loopBar(layer, source);
-      if (!layer.playing || layer.from === null || loopBar === null || !this.audible(layer)) continue;
+      if (!layer.playing || loopBar === null || !this.audible(layer)) continue;
       const at = loopBar * barTicks + into;
       for (const note of layer.notes) {
         if (note.tick >= at && note.tick < at + step) {
@@ -155,6 +178,49 @@ export class Looper {
     return this.transport.PPQ / 8;
   }
 
+  /**
+   * Where on the timeline transport tick `tick` falls, in ticks from bar 1.
+   * With `wrap`, a bar line past the loop's end goes back to its start: never
+   * while counting in or recording, so a recording can run past the end.
+   */
+  private position(tick: number, wrap: boolean) {
+    let anchor = this.anchors[0];
+    for (const a of this.anchors) if (a.tick <= tick) anchor = a;
+    const pos = anchor.pos + tick - anchor.tick;
+    const { barTicks } = this.meter;
+    const loop = this.loop;
+    if (!wrap || !loop || this.recording !== 'off' || pos < loop.to * barTicks || pos % barTicks) return pos;
+    this.anchors = [...this.anchors.slice(-7), { tick, pos: loop.from * barTicks }];
+    return loop.from * barTicks;
+  }
+
+  /** Starts the timeline at `pos`, in ticks from bar 1. */
+  private startTransport(pos: number, time?: number) {
+    void Tone.start();
+    this.anchors = [{ tick: 0, pos }];
+    this.transport.position = 0;
+    this.transport.start(time);
+  }
+
+  /** The timeline bar source bar `source` is heard as. */
+  timelineBar(source: number) {
+    return source - this.cuts.filter((cut) => cut < source).length;
+  }
+
+  /** The timeline bar the song ends before; null with no layers. */
+  get songEnd() {
+    if (!this.layers.length) return null;
+    const barTicks = this.meter.barTicks;
+    return this.timelineBar(Math.max(...this.layers.map((l) => l.end ?? l.from / barTicks + l.bars)));
+  }
+
+  /** The bars Play goes round: the region, or the start bar to the song's end. */
+  get loop(): Span | null {
+    if (this.region) return this.region;
+    const end = this.songEnd;
+    return end !== null && end > this.startBar ? { from: this.startBar, to: end } : null;
+  }
+
   /** The source bar heard as timeline bar `bar` (from 0). */
   sourceBar(bar: number) {
     let source = bar;
@@ -162,40 +228,91 @@ export class Looper {
     return source;
   }
 
-  /** Which of the layer's bars (from 0) plays in source bar `source`; null before it starts. A stopped layer counts from bar 1. */
+  /** Which of the layer's bars (from 0) plays in source bar `source`; null outside its clip. */
   loopBar(layer: Layer, source: number) {
-    const first = (layer.from ?? 0) / this.meter.barTicks;
-    return source < first ? null : (source - first) % layer.bars;
+    const first = layer.from / this.meter.barTicks;
+    if (source < first || (layer.end !== null && source >= layer.end)) return null;
+    return (source - first) % layer.bars;
   }
 
-  /** Cuts timeline bars (from 0) out, as one step Revert undoes. */
+  private remember(marks = false) {
+    const clips = new Map(this.layers.map((l) => [l.id, { from: l.from, end: l.end }]));
+    this.history.push({ cuts: this.cuts, marks: marks ? { startBar: this.startBar, region: this.region } : undefined, clips });
+  }
+
+  /** Cuts timeline bars (from 0) out; later bars, the start bar and the region move up. */
   deleteBars(bars: number[]) {
     if (!bars.length) return;
-    this.cutHistory.push(this.cuts);
+    this.remember(true);
+    const before = (bar: number) => bar - bars.filter((cut) => cut < bar).length;
     this.cuts = [...new Set([...this.cuts, ...bars.map((bar) => this.sourceBar(bar))])].sort((a, b) => a - b);
+    this.startBar = before(this.startBar);
+    if (this.region) {
+      const region = { from: before(this.region.from), to: before(this.region.to) };
+      this.region = region.to > region.from ? region : null;
+    }
+    this.onChange();
+  }
+
+  /** Moves a layer's clip by `by` timeline bars, never before bar 1. */
+  moveClip(id: number, by: number) {
+    const layer = this.layers.find((l) => l.id === id);
+    const { barTicks } = this.meter;
+    const shift = layer ? Math.max(by, -layer.from / barTicks) : 0;
+    if (!layer || !shift) return;
+    this.remember();
+    layer.from += shift * barTicks;
+    if (layer.end !== null) layer.end += shift;
+    this.onChange();
+  }
+
+  /** Ends a layer's clip before timeline bar `end`, at least one bar in; null runs it to the song's end. */
+  setClipEnd(id: number, end: number | null) {
+    const layer = this.layers.find((l) => l.id === id);
+    if (!layer) return;
+    const first = layer.from / this.meter.barTicks;
+    const source = end === null ? null : Math.max(first + 1, this.sourceBar(end - 1) + 1);
+    if (source === layer.end) return;
+    this.remember();
+    layer.end = source;
     this.onChange();
   }
 
   get canRevert() {
-    return this.cutHistory.length > 0;
+    return this.history.length > 0;
   }
 
-  /** Puts back the bars the last delete cut. */
+  /** Undoes the last delete, move or trim. */
   revert() {
-    const cuts = this.cutHistory.pop();
-    if (!cuts) return;
-    this.cuts = cuts;
+    const last = this.history.pop();
+    if (!last) return;
+    this.cuts = last.cuts;
+    if (last.marks) Object.assign(this, last.marks);
+    for (const layer of this.layers) Object.assign(layer, last.clips.get(layer.id));
+    this.onChange();
+  }
+
+  /** Play starts from timeline bar `bar`. */
+  setStart(bar: number) {
+    this.startBar = Math.max(0, bar);
+    this.onChange();
+  }
+
+  /** Play goes round these timeline bars, or the whole song with null. */
+  setRegion(region: Span | null) {
+    this.region = region && region.to > region.from ? region : null;
     this.onChange();
   }
 
   private onBeat = (time: number) => {
     const { beats, beatTicks, accents } = this.meter;
-    const count = Math.round(this.transport.getTicksAtTime(time) / beatTicks);
-    const beat = count % beats;
-    const ahead = this.recordFrom - count * beatTicks;
+    const { barTicks } = this.meter;
+    const tick = Math.round(this.transport.getTicksAtTime(time));
+    const heard = this.position(tick, true);
+    const beat = Math.round((((heard % barTicks) + barTicks) % barTicks) / beatTicks) % beats;
+    const ahead = this.recordFrom - tick;
     const countIn = this.recording === 'count-in' && ahead > 0;
-    const left = countIn && ahead <= this.meter.barTicks ? Math.round(ahead / beatTicks) : null;
-    const heard = count * beatTicks - this.origin;
+    const left = countIn && ahead <= barTicks ? Math.round(ahead / beatTicks) : null;
     if (this.metronome || countIn) {
       const pitch = beat === 0 ? 'C6' : accents.includes(beat) ? 'G5' : 'C5';
       this.click.triggerAttackRelease(pitch, 0.03, time);
@@ -203,15 +320,14 @@ export class Looper {
     Tone.getDraw().schedule(() => {
       // a beat queued just before Stop all arrives after it
       if (!this.running) return;
-      // before bar 1 is the wait for a first loop to start, shown as counting in
-      this.beat = { bar: Math.floor(heard / this.meter.barTicks) + 1, beat: beat + 1, countIn: countIn || heard < 0, left };
+      this.beat = { bar: Math.floor(heard / barTicks) + 1, beat: beat + 1, countIn, left };
       this.onChange();
     }, time);
   };
 
-  /** The transport tick being heard now; null while stopped. */
+  /** Where on the timeline is being heard now, in ticks from bar 1; null while stopped. */
   heardTick() {
-    return this.running ? this.nowTick() - this.origin : null;
+    return this.running ? this.position(this.nowTick(), false) : null;
   }
 
   /** Seconds since the bar line being heard; 0 while stopped. */
@@ -258,7 +374,7 @@ export class Looper {
    */
   startClick() {
     if (this.running) return;
-    this.startTransport(Tone.immediate());
+    this.startTransport(0, Tone.immediate());
     this.clicking = true;
     this.onChange();
   }
@@ -273,23 +389,14 @@ export class Looper {
     this.onChange();
   }
 
-  /** Stopped, the next start counts bars from its own beginning. */
   private stopTransport() {
     this.transport.stop();
-    this.origin = 0;
-  }
-
-  /** Starts the transport from bar 1, at `time` or soon. */
-  private startTransport(time?: number) {
-    void Tone.start();
-    this.transport.position = 0;
-    this.transport.start(time);
   }
 
   /**
-   * Records after a whole bar counted down when count-in is on: from bar 2, or
-   * while loops play, from the bar line after next. With it off, from bar 1 or
-   * the next bar line.
+   * Records after a whole bar counted down when count-in is on: from the start
+   * bar, or while loops play, from the bar line after next. With it off, from
+   * the start bar or the next bar line.
    */
   record() {
     if (this.recording !== 'off') return;
@@ -299,8 +406,8 @@ export class Looper {
       // the next bar line may be a beat away; the one after leaves a whole bar to count
       this.recordFrom = nextBar(this.transport.ticks, barTicks) + (this.countIn ? barTicks : 0);
     } else {
-      this.startTransport();
       this.recordFrom = this.countIn ? barTicks : 0;
+      this.startTransport(this.startBar * barTicks - this.recordFrom);
     }
     if (this.recordFrom === 0) {
       this.recording = 'recording';
@@ -337,8 +444,10 @@ export class Looper {
   }
 
   /**
-   * Ends the recording. What was played becomes a layer of whole bars that
-   * starts looping at the bar line after now; during the count-in it is a cancel.
+   * Ends the recording; during the count-in it is a cancel. What was played
+   * becomes a layer of whole bars, playing from now on. Its clip reaches back
+   * to bar 1 in step with where it was played, so layers recorded over each
+   * other all sound every time round.
    */
   done() {
     if (this.recording === 'off') return;
@@ -347,10 +456,8 @@ export class Looper {
     const baked = to > this.recordFrom ? bake(this.takes, this.recordFrom, to, barTicks, this.grid, this.transport.PPQ) : null;
     this.endRecording();
     if (baked) {
-      const at = this.recordFrom + baked.bars * barTicks;
-      // a loop with none playing beside it is where bar 1 is
-      if (!this.layers.some((layer) => layer.playing)) this.origin = at;
-      this.startLayer(this.addLayer(baked), this.sourceAt(at));
+      const recorded = this.sourceBar(Math.floor(this.position(this.recordFrom, false) / barTicks));
+      this.addLayer(baked, { from: (recorded % baked.bars) * barTicks, playing: true });
     }
     this.onChange();
   }
@@ -362,8 +469,11 @@ export class Looper {
     this.recordStartId = undefined;
   }
 
-  /** A new layer, stopped. */
-  private addLayer({ bars, notes }: Baked, saved?: Pick<Layer, 'name' | 'muted' | 'solo'>): Layer {
+  /** A new layer, stopped and from bar 1 unless `saved` says otherwise. */
+  private addLayer(
+    { bars, notes }: Baked,
+    saved?: Partial<Pick<Layer, 'name' | 'muted' | 'solo' | 'from' | 'end' | 'playing'>>,
+  ): Layer {
     const id = ++this.lastId;
     const drums = notes.every((note) => note.drum);
     const layer: Layer = {
@@ -371,26 +481,16 @@ export class Looper {
       name: `${drums ? 'Drums' : 'Loop'} ${id}`,
       muted: false,
       solo: false,
+      playing: false,
+      from: 0,
+      end: null,
       ...saved,
       bars,
-      playing: false,
       drums,
       notes,
-      from: null,
     };
     this.layers.push(layer);
     return layer;
-  }
-
-  /** Starts a layer from source bar `source`. */
-  private startLayer(layer: Layer, source: number) {
-    layer.playing = true;
-    layer.from = source * this.meter.barTicks;
-  }
-
-  /** The source bar heard from transport tick `tick`, a bar line. */
-  private sourceAt(tick: number) {
-    return this.sourceBar(Math.max(0, Math.round((tick - this.origin) / this.meter.barTicks)));
   }
 
   /** New notes or length for a layer; heard from the next bar, without restarting it. */
@@ -433,30 +533,34 @@ export class Looper {
       signature: this.signature,
       quantize: this.quantize,
       cuts: this.cuts,
-      layers: this.layers.map(({ name, bars, notes, muted, solo }) => ({ name, bars, notes, muted, solo })),
+      startBar: this.startBar,
+      region: this.region,
+      layers: this.layers.map(({ name, bars, notes, muted, solo, from, end }) => ({ name, bars, notes, muted, solo, from, end })),
     };
   }
 
   /** Puts back what `snapshot` kept, every layer stopped. */
-  restore({ bpm, signature, quantize, cuts, layers }: SavedLoops) {
+  restore({ bpm, signature, quantize, cuts, startBar, region, layers }: SavedLoops) {
     this.layers = [];
     this.cuts = cuts;
-    this.cutHistory = [];
+    this.startBar = startBar;
+    this.region = region;
+    this.history = [];
     this.bpm = bpm;
     this.transport.bpm.value = bpm;
     this.signature = signature;
     this.applySignature();
     this.quantize = quantize;
-    for (const { name, bars, notes, muted, solo } of layers) this.addLayer({ bars, notes }, { name, muted, solo });
+    for (const { bars, notes, ...saved } of layers) this.addLayer({ bars, notes }, saved);
     this.onChange();
   }
 
-  /** Every layer from bar 1. */
+  /** Every layer, from the start bar (the region's start when there is one). */
   playAll() {
     if (!this.layers.length) return;
     this.stopTransport();
-    for (const layer of this.layers) this.startLayer(layer, 0);
-    this.startTransport();
+    for (const layer of this.layers) layer.playing = true;
+    this.startTransport((this.region?.from ?? this.startBar) * this.meter.barTicks);
     this.onChange();
   }
 
@@ -464,27 +568,17 @@ export class Looper {
   stopAll() {
     this.endRecording();
     this.stopTransport();
-    for (const layer of this.layers) {
-      layer.playing = false;
-      layer.from = null;
-    }
+    for (const layer of this.layers) layer.playing = false;
     this.beat = null;
     this.onChange();
   }
 
-  /** Stops a layer at once, or starts it at the next bar line (bar 1 when nothing runs). */
+  /** Switches a layer off or on at once; on with nothing running, Play starts with it alone. */
   toggleLayer(id: number) {
     const layer = this.layers.find((l) => l.id === id);
     if (!layer) return;
-    if (layer.playing) {
-      layer.playing = false;
-      layer.from = null;
-    } else if (this.running) {
-      this.startLayer(layer, this.sourceAt(nextBar(this.transport.ticks, this.meter.barTicks)));
-    } else {
-      this.startLayer(layer, 0);
-      this.startTransport();
-    }
+    layer.playing = !layer.playing;
+    if (layer.playing && !this.running) this.startTransport((this.region?.from ?? this.startBar) * this.meter.barTicks);
     this.onChange();
   }
 
