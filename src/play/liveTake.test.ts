@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LiveTake } from './liveTake.ts';
+import { engraved, LiveTake, type Played } from './liveTake.ts';
 
 /** At 60 bpm a sixteenth is 0.25 s. The take's first bar line is sixteenth 16 and was at 9.5 s. */
-const START = { bpm: 60, beat: 4, startAt: 16, intoBar: 0.5 };
+const START = { bpm: 60, beat: 4, bar: 16, startAt: 16, intoBar: 0.5 };
 
 describe('LiveTake', () => {
   let take: LiveTake;
@@ -78,7 +78,7 @@ describe('LiveTake', () => {
 
   it('times a new take from its own start', () => {
     take.end();
-    take.start(20, { bpm: 120, beat: 4, startAt: 0, intoBar: 0 });
+    take.start(20, { bpm: 120, beat: 4, bar: 16, startAt: 0, intoBar: 0 });
     take.press(60, 20.5);
     // at 120 bpm a sixteenth is 0.125 s
     expect(take.release(60, 21, 1)?.note).toEqual({ pitch: 60, start: 4, length: 4 });
@@ -126,9 +126,9 @@ describe('LiveTake', () => {
     });
   });
 
-  describe('legato joining', () => {
+  describe('written lengths', () => {
     /** Sixteenth n is at n / 4 s; the take's bar line is at 0 s. */
-    const FROM_ZERO = { bpm: 60, beat: 4, startAt: 0, intoBar: 0 };
+    const FROM_ZERO = { bpm: 60, beat: 4, bar: 16, startAt: 0, intoBar: 0 };
 
     beforeEach(() => {
       take.end();
@@ -141,39 +141,152 @@ describe('LiveTake', () => {
       return take.release(pitch, up, 1);
     };
 
-    it('joins an earlier note whose key came up a little before the next went down', () => {
-      tap(60, 0, 0.85);
-      expect(tap(62, 1.0, 1.9)).toEqual({
+    it('ends notes struck together at the next note of the staff and joins them', () => {
+      take.press(60, 0);
+      take.press(64, 0);
+      expect(take.release(60, 0.25, 1)).toEqual({ note: { pitch: 60, start: 0, length: 1 }, joined: [] });
+      expect(take.release(64, 0.5, 1)).toEqual({ note: { pitch: 64, start: 0, length: 2 }, joined: [] });
+      expect(tap(62, 1, 2)).toEqual({
         note: { pitch: 62, start: 4, length: 4 },
-        joined: [{ pitch: 60, start: 0, length: 4 }],
+        joined: [
+          { pitch: 60, start: 0, length: 4 },
+          { pitch: 64, start: 0, length: 4 },
+        ],
       });
     });
 
-    it('joins an earlier note whose key came up after the next went down', () => {
+    it('keeps the length of a chord note held a beat or more past the next note', () => {
       take.press(60, 0);
-      take.press(62, 1.0);
-      expect(take.release(60, 1.1, 1)).toEqual({ note: { pitch: 60, start: 0, length: 4 }, joined: [] });
+      take.press(64, 0);
+      take.press(62, 1);
+      take.release(60, 1.5, 1);
       expect(take.release(62, 2, 1)).toEqual({
         note: { pitch: 62, start: 4, length: 4 },
         joined: [{ pitch: 60, start: 0, length: 4 }],
       });
+      expect(take.release(64, 3.5, 1)).toEqual({ note: { pitch: 64, start: 0, length: 14 }, joined: [] });
+    });
+
+    it('fills a gap of less than a beat before the next note', () => {
+      tap(60, 0, 0.5);
+      expect(tap(62, 1.25, 2.25)).toEqual({
+        note: { pitch: 62, start: 5, length: 4 },
+        joined: [{ pitch: 60, start: 0, length: 5 }],
+      });
     });
 
     it('keeps a rest of a full beat', () => {
-      tap(60, 0, 1.0);
-      expect(tap(62, 2.0, 3)?.joined).toEqual([]);
+      tap(60, 0, 0.5);
+      expect(tap(62, 1.5, 2.5)?.joined).toEqual([]);
+    });
+
+    it('stops a note struck more than a beat before a bar line at it, though its key stays down past it', () => {
+      expect(tap(60, 1, 5)?.note).toEqual({ pitch: 60, start: 4, length: 12 });
+      expect(tap(62, 5, 6)?.joined).toEqual([]);
+    });
+
+    it('keeps the length past the bar line of a note struck in the last beat and released after it', () => {
+      expect(tap(60, 3, 5)?.note).toEqual({ pitch: 60, start: 12, length: 8 });
+      expect(tap(62, 5, 6)?.joined).toEqual([]);
+    });
+
+    it('stops a note of the last beat at the bar line when its key came up just after it and the next note is past it', () => {
+      expect(tap(60, 3, 3.75)?.note).toEqual({ pitch: 60, start: 12, length: 3 });
+      expect(tap(62, 4.5, 5.5)).toEqual({
+        note: { pitch: 62, start: 18, length: 4 },
+        joined: [{ pitch: 60, start: 12, length: 4 }],
+      });
+    });
+
+    it('reaches the next note past the bar line when its key came up a quarter of a beat or more after it', () => {
+      tap(60, 3, 4.25);
+      expect(tap(62, 4.5, 5.5)?.joined).toEqual([{ pitch: 60, start: 12, length: 6 }]);
     });
 
     it('does not join a note on the other staff', () => {
-      tap(48, 0, 0.9);
-      expect(tap(62, 1.0, 2)?.joined).toEqual([]);
+      tap(48, 0, 0.25);
+      expect(tap(62, 1, 2)?.joined).toEqual([]);
+    });
+
+    it('keeps the lengths of the staff’s last notes', () => {
+      expect(tap(60, 0, 0.5)).toEqual({ note: { pitch: 60, start: 0, length: 2 }, joined: [] });
+    });
+
+    it('joins only the notes whose written length changed', () => {
+      take.press(60, 0);
+      take.press(62, 1);
+      expect(take.release(60, 1.1, 1)).toEqual({ note: { pitch: 60, start: 0, length: 4 }, joined: [] });
+      expect(take.release(62, 2, 1)).toEqual({ note: { pitch: 62, start: 4, length: 4 }, joined: [] });
     });
 
     it('forgets the notes written before the take ended', () => {
-      tap(60, 0, 0.9);
+      tap(60, 0, 0.5);
       take.end();
       take.start(10, FROM_ZERO);
       expect(tap(62, 11, 12)?.joined).toEqual([]);
     });
+  });
+});
+
+describe('engraved', () => {
+  const BEAT = 4;
+  const BAR = 16;
+
+  /** A note of a take, its key coming up where it ends unless `upAt` says otherwise. */
+  const played = (pitch: number, start: number, length: number, upAt = start + length): Played => ({
+    pitch,
+    start,
+    length,
+    upAt,
+  });
+
+  it('ends notes struck together at the next onset of the staff', () => {
+    const notes = [played(60, 0, 1), played(64, 0, 2), played(67, 0, 3), played(62, 4, 4)];
+    expect(engraved(notes, BEAT, BAR)).toEqual([4, 4, 4, 4]);
+  });
+
+  it('keeps the length of a chord note held a beat or more past the next onset', () => {
+    const notes = [played(60, 0, 6), played(64, 0, 12), played(62, 4, 4)];
+    expect(engraved(notes, BEAT, BAR)).toEqual([4, 12, 4]);
+  });
+
+  it('fills a gap shorter than a beat', () => {
+    expect(engraved([played(60, 0, 2), played(62, 5, 2)], BEAT, BAR)).toEqual([5, 2]);
+  });
+
+  it('leaves a rest for a gap of a beat or more', () => {
+    expect(engraved([played(60, 0, 2), played(62, 6, 2)], BEAT, BAR)).toEqual([2, 2]);
+  });
+
+  it('stops a note struck more than a beat before a bar line at it, though held past it', () => {
+    expect(engraved([played(60, 4, 16), played(62, 20, 4)], BEAT, BAR)).toEqual([12, 4]);
+  });
+
+  it('keeps the length past the bar line of a note struck in the last beat and released after it', () => {
+    expect(engraved([played(60, 12, 8), played(62, 20, 4)], BEAT, BAR)).toEqual([8, 4]);
+  });
+
+  it('stops a note of the last beat at the bar line when released before a quarter of a beat after it', () => {
+    // it would only reach the next onset, at 18, past the bar line
+    expect(engraved([played(60, 12, 3, 16.5), played(62, 18, 4)], BEAT, BAR)).toEqual([4, 4]);
+  });
+
+  it('lets a note of the last beat reach the next onset past the bar line when released a quarter of a beat after it', () => {
+    expect(engraved([played(60, 12, 3, 17), played(62, 18, 4)], BEAT, BAR)).toEqual([6, 4]);
+  });
+
+  it('writes each staff on its own', () => {
+    // 62 is on the other staff than 48, so it is not the next note of 48
+    expect(engraved([played(48, 0, 1), played(62, 4, 4)], BEAT, BAR)).toEqual([1, 4]);
+  });
+
+  it('keeps the lengths of the last onset of a staff', () => {
+    const notes = [played(60, 0, 2), played(64, 4, 1), played(67, 4, 3)];
+    expect(engraved(notes, BEAT, BAR)).toEqual([4, 1, 3]);
+  });
+
+  it('returns the lengths in the order of the notes', () => {
+    const notes = [played(62, 4, 4), played(60, 0, 2)];
+    expect(engraved(notes, BEAT, BAR)).toEqual([4, 4]);
   });
 });

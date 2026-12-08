@@ -244,7 +244,7 @@ export function Playground() {
             const inStep = takeSheet.bpm === looper.bpm && takeSheet.signature === looper.signature;
             // a click to play along to, with this key on beat 1
             if (inStep && looper.metronome) looper.startClick();
-            take.start(now, { bpm: takeSheet.bpm, beat: beatLength(takeSheet.signature), startAt: nextTakeStart(sheet), intoBar: inStep ? looper.secondsIntoBar() : 0 });
+            take.start(now, { bpm: takeSheet.bpm, beat: beatLength(takeSheet.signature), bar: barLength(takeSheet.signature), startAt: nextTakeStart(sheet), intoBar: inStep ? looper.secondsIntoBar() : 0 });
           }
           take.press(pitch, now);
           sheetChanged();

@@ -3,11 +3,44 @@ import { staffOf } from './sheet.ts';
 
 export type TakeNote = Omit<SheetNote, 'id'>;
 
-/** A key that came up: the note it wrote, and those before it on its staff it ended (see `release`). */
+/** A key that came up: the note it wrote, and the earlier notes of the take it changed (see `release`). */
 export interface Released {
   note: TakeNote;
-  /** earlier notes of the take, with the length that now ends each where `note` starts */
+  /** earlier notes of the take, each with the length it is now written with */
   joined: TakeNote[];
+}
+
+/** A note of a take as played: its length snapped to the grid, and where its key really came up. */
+export interface Played extends TakeNote {
+  upAt: number;
+}
+
+/**
+ * The lengths the notes of a take are written with, as a printed part writes what is played, in
+ * the order of `notes`. On each staff, notes struck together end together at the staff's next note,
+ * but for one held a beat or more past it, which keeps its own length; a gap shorter than a beat is
+ * no rest. A note is tied over a bar line only when it is struck in the beat before it and its key
+ * comes up after it; any other note stops at the bar line. The staff's last notes keep their lengths.
+ * Bar lines are `bar` sixteenths apart from 0; a beat is `beat` sixteenths.
+ */
+export function engraved(notes: Played[], beat: number, bar: number): number[] {
+  const ends = notes.map((n) => n.start + n.length);
+  const barLine = (start: number) => (Math.floor(start / bar) + 1) * bar;
+  for (const staff of [1, 2]) {
+    const onStaff = notes.map((_, i) => i).filter((i) => staffOf(notes[i].pitch) === staff);
+    const onsets = [...new Set(onStaff.map((i) => notes[i].start))].sort((a, b) => a - b);
+    onsets.slice(0, -1).forEach((start, k) => {
+      const following = onsets[k + 1];
+      const chord = onStaff.filter((i) => notes[i].start === start && ends[i] < following + beat);
+      if (!chord.length) return;
+      const last = Math.max(...chord.map((i) => ends[i]));
+      let end = following - last >= beat ? last : following;
+      // a note that reaches the next only by being written so stops at the bar line between them
+      if (end > barLine(start) && Math.max(...chord.map((i) => notes[i].upAt)) < barLine(start) + beat / 4) end = barLine(start);
+      for (const i of chord) ends[i] = end;
+    });
+  }
+  return notes.map((n, i) => (ends[i] > barLine(n.start) && barLine(n.start) - n.start > beat ? barLine(n.start) : ends[i]) - n.start);
 }
 
 /**
@@ -19,11 +52,14 @@ export class LiveTake {
   private origin: number | null = null;
   private startAt = 0;
   private bpm = 90;
-  /** sixteenths in a beat of the sheet */
+  /** sixteenths in a beat, and in a bar, of the sheet */
   private beat = 4;
+  private bar = 16;
   private held = new Map<number, number>();
-  /** the notes the take has written, with where each key really came up, in sixteenths */
-  private written: (TakeNote & { upAt: number })[] = [];
+  /** the notes the take has played, in sixteenths */
+  private played: Played[] = [];
+  /** the length each of them is written with now */
+  private lengths: number[] = [];
   /** when a key last went down or came up */
   private lastKey = 0;
 
@@ -32,11 +68,12 @@ export class LiveTake {
   }
 
   /** Starts the take at `time`, `intoBar` seconds after the bar line that is sixteenth `startAt` on the sheet. */
-  start(time: number, take: { bpm: number; beat: number; startAt: number; intoBar: number }) {
+  start(time: number, take: { bpm: number; beat: number; bar: number; startAt: number; intoBar: number }) {
     this.origin = time - take.intoBar;
     this.startAt = take.startAt;
     this.bpm = take.bpm;
     this.beat = take.beat;
+    this.bar = take.bar;
     this.lastKey = time;
   }
 
@@ -53,26 +90,20 @@ export class LiveTake {
   }
 
   /**
-   * The key came up: the note it played, on a grid of `grid` sixteenths; null for a key not
-   * pressed in this take. Played legato, a note ends where the next on its staff starts: an
-   * earlier note whose key came up less than half a beat before or after this one went down is
-   * `joined` to it. A longer gap is a rest.
+   * The key came up: the note it played, on a grid of `grid` sixteenths, written as `engraved`
+   * has it; null for a key not pressed in this take. Each earlier note of the take whose written
+   * length that changes is `joined`.
    */
   release(pitch: number, time: number, grid: number): Released | null {
     const down = this.held.get(pitch);
     if (down === undefined) return null;
     this.held.delete(pitch);
     this.lastKey = time;
-    const note = this.note(pitch, down, time, grid);
-    const downAt = this.sixteenths(down);
-    const joined = this.written
-      .filter((w) => staffOf(w.pitch) === staffOf(pitch) && w.start < note.start && Math.abs(w.upAt - downAt) < this.beat / 2)
-      .map((w) => {
-        w.length = note.start - w.start;
-        return { pitch: w.pitch, start: w.start, length: w.length };
-      });
-    this.written.push({ ...note, upAt: this.sixteenths(time) });
-    return { note, joined };
+    this.played.push({ ...this.note(pitch, down, time, grid), upAt: this.sixteenths(time) });
+    const before = this.lengths;
+    this.lengths = engraved(this.played, this.beat, this.bar);
+    const written = this.played.map(({ pitch, start }, i) => ({ pitch, start, length: this.lengths[i] }));
+    return { note: written.at(-1)!, joined: written.slice(0, -1).filter((note, i) => note.length !== before[i]) };
   }
 
   /** The keys still down, as notes lasting until `now`. */
@@ -84,7 +115,8 @@ export class LiveTake {
   end() {
     this.origin = null;
     this.held.clear();
-    this.written = [];
+    this.played = [];
+    this.lengths = [];
   }
 
   /** `time` in sixteenths on the sheet, unsnapped. */
