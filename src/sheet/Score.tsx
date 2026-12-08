@@ -21,7 +21,7 @@ interface Props {
  * The note whose box is around the point, the nearest by its centre if several are. A click in a
  * hollow notehead or on a ledger line lands on the staff, not on any part of the note.
  */
-function noteAround(page: Element, x: number, y: number): Element | undefined {
+export function noteAround(page: Element, x: number, y: number): Element | undefined {
   let nearest: Element | undefined;
   let nearestDistance = Infinity;
   for (const note of page.querySelectorAll('.note')) {

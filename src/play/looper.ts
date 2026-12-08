@@ -47,6 +47,8 @@ export class Looper {
   layers: LayerPart[] = [];
   /** the beat last heard; null while stopped */
   beat: Beat | null = null;
+  /** the metronome runs for the sheet alone, not for loops or a recording */
+  private clicking = false;
 
   private readonly transport = Tone.getTransport();
   private readonly click = new Tone.Synth().toDestination();
@@ -147,6 +149,29 @@ export class Looper {
 
   setCountIn(on: boolean) {
     this.countIn = on;
+    this.onChange();
+  }
+
+  /**
+   * Starts the metronome from bar 1 at once, for playing along to while writing the sheet.
+   * Does nothing while loops or a recording keep time already.
+   */
+  startClick() {
+    if (this.running) return;
+    void Tone.start();
+    this.transport.position = 0;
+    this.transport.start(Tone.immediate());
+    this.clicking = true;
+    this.onChange();
+  }
+
+  /** Stops the metronome `startClick` started, if nothing else has begun to use the beat since. */
+  stopClick() {
+    if (!this.clicking) return;
+    this.clicking = false;
+    if (this.recording !== 'off' || this.layers.some((layer) => layer.playing)) return;
+    this.transport.stop();
+    this.beat = null;
     this.onChange();
   }
 

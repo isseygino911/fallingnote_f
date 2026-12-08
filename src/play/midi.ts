@@ -36,7 +36,11 @@ export type MidiStatus =
  * Listens to every MIDI input, including ones plugged in later. Reports the
  * connected inputs through `onStatus`. Returns a function that stops listening.
  */
-export function listenToMidi(onEvent: (event: MidiEvent) => void, onStatus: (status: MidiStatus) => void): () => void {
+export function listenToMidi(
+  /** `time` is when the keyboard sent it: seconds on `performance.now`'s clock */
+  onEvent: (event: MidiEvent, time: number) => void,
+  onStatus: (status: MidiStatus) => void,
+): () => void {
   if (!navigator.requestMIDIAccess) {
     onStatus({ kind: 'unsupported' });
     return () => {};
@@ -45,7 +49,8 @@ export function listenToMidi(onEvent: (event: MidiEvent) => void, onStatus: (sta
   let stopped = false;
   const onMessage = (message: MIDIMessageEvent) => {
     const event = message.data && parseMidi(message.data);
-    if (event) onEvent(event);
+    // the message's own stamp, not when the page got round to it, which drawing can delay
+    if (event) onEvent(event, (message.timeStamp || performance.now()) / 1000);
   };
   const attach = () => {
     if (!access) return;

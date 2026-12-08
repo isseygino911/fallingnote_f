@@ -49,7 +49,7 @@ describe('parseMidi', () => {
 interface FakeInput {
   name: string | null;
   state: string;
-  onmidimessage: ((message: { data: Uint8Array }) => void) | null;
+  onmidimessage: ((message: { data: Uint8Array; timeStamp?: number }) => void) | null;
 }
 
 function fakeInput(name: string | null, state = 'connected'): FakeInput {
@@ -71,12 +71,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function listen() {
   const events: MidiEvent[] = [];
+  const times: number[] = [];
   const statuses: MidiStatus[] = [];
   const stop = listenToMidi(
-    (event) => events.push(event),
+    (event, time) => {
+      events.push(event);
+      times.push(time);
+    },
     (status) => statuses.push(status),
   );
-  return { events, statuses, stop };
+  return { events, times, statuses, stop };
 }
 
 describe('listenToMidi', () => {
@@ -124,6 +128,28 @@ describe('listenToMidi', () => {
       { kind: 'on', channel: 0, pitch: 60, velocity: 1 },
       { kind: 'pedal', down: true },
     ]);
+  });
+
+  it("passes the message's own timestamp, in seconds", async () => {
+    const input = fakeInput('Piano');
+    stubMidiAccess([input]);
+    const { times } = listen();
+    await settle();
+    input.onmidimessage?.({ data: new Uint8Array([0x90, 60, 127]), timeStamp: 1500 });
+    expect(times).toEqual([1.5]);
+  });
+
+  it.each([[undefined], [0]])('falls back to the current time when the timestamp is %s', async (timeStamp) => {
+    const input = fakeInput('Piano');
+    stubMidiAccess([input]);
+    const { times } = listen();
+    await settle();
+    const before = performance.now() / 1000;
+    input.onmidimessage?.({ data: new Uint8Array([0x90, 60, 127]), timeStamp });
+    const after = performance.now() / 1000;
+    expect(times).toHaveLength(1);
+    expect(times[0]).toBeGreaterThanOrEqual(before);
+    expect(times[0]).toBeLessThanOrEqual(after);
   });
 
   it('listens to an input plugged in later', async () => {

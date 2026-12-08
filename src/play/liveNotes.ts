@@ -3,6 +3,9 @@ import type { Note } from '../shared/types.ts';
 
 const MIDDLE_C = 60;
 
+/** Who plays a note: the keys, a loop, or the sheet. */
+export type Player = 'live' | 'loop' | 'sheet';
+
 interface Played {
   p: number;
   v: number;
@@ -34,27 +37,27 @@ export class LiveNotes {
 
   constructor(private readonly keep: number) {}
 
-  private voiceOf(pitch: number, loop: boolean): Voice {
-    if (loop) return 'loop';
+  private voiceOf(pitch: number, by: Player): Voice {
+    if (by !== 'live') return by;
     return pitch < MIDDLE_C ? 'L' : 'R';
   }
 
-  press(pitch: number, velocity: number, time: number, loop = false) {
+  press(pitch: number, velocity: number, time: number, by: Player = 'live') {
     // a key struck again without a note-off ends its earlier note
-    this.release(pitch, time, loop);
-    this.played.push({ p: pitch, v: velocity, voice: this.voiceOf(pitch, loop), start: time, end: null });
+    this.release(pitch, time, by);
+    this.played.push({ p: pitch, v: velocity, voice: this.voiceOf(pitch, by), start: time, end: null });
   }
 
-  /** Ends the live note at `pitch`, or with `loop` the loop's note there. */
-  release(pitch: number, time: number, loop = false) {
-    const voice = this.voiceOf(pitch, loop);
+  /** Ends the note at `pitch` that `by` plays. */
+  release(pitch: number, time: number, by: Player = 'live') {
+    const voice = this.voiceOf(pitch, by);
     for (const note of this.played) if (note.p === pitch && note.voice === voice && note.end === null) note.end = time;
   }
 
-  /** Pitches whose key is down, low to high; loop notes are not keys. */
+  /** Pitches whose key is down, low to high; loop and sheet notes are not keys. */
   held(): number[] {
     return this.played
-      .filter((note) => note.end === null && note.voice !== 'loop')
+      .filter((note) => note.end === null && (note.voice === 'L' || note.voice === 'R'))
       .map((note) => note.p)
       .sort((a, b) => a - b);
   }

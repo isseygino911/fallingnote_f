@@ -13,18 +13,32 @@ import { DrumPanel } from './DrumPanel.tsx';
 import { Drums } from './drums.ts';
 import type { DrumSetup } from './drumSetup.ts';
 import { isDrumNote, loadSetup, padForMidi, saveSetup, withNote } from './drumSetup.ts';
+import { History } from './history.ts';
+import type { Player } from './liveNotes.ts';
 import { LiveNotes } from './liveNotes.ts';
-import { gridSixteenths, LiveScore } from './liveScore.ts';
+import { LiveTake } from './liveTake.ts';
 import { LoopControls, LoopLayers } from './LoopBar.tsx';
 import { Looper } from './looper.ts';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
 import { OctaveShift } from './octaveShift.ts';
+import { gridSixteenths } from './notation.ts';
+import type { Sheet } from './sheet.ts';
+import { addNote, barLength, beatLength, clearSheet, nextTakeStart, setLength } from './sheet.ts';
+import type { SheetMode } from './SheetPanel.tsx';
 import { SheetPanel } from './SheetPanel.tsx';
+import { SheetPlayer } from './sheetPlayer.ts';
+import { loadSheet, saveSheet } from './sheetStore.ts';
 
 /** How hard a pad hit by click or computer key is. */
 const KEY_VELOCITY = 0.8;
+
+/** How often a silent Write take is looked for, in ms. */
+const QUIET_CHECK_MS = 100;
+
+/** How hard the sheet plays its notes. */
+const SHEET_VELOCITY = 0.7;
 
 /** Seconds a released note is kept: the renderer shows 3 s above the keyboard, so by then it is gone. */
 const KEEP = 3;
@@ -91,13 +105,18 @@ function LiveCanvas({ notes }: { notes: LiveNotes }) {
 export function Playground() {
   const notes = useMemo(() => new LiveNotes(KEEP), []);
   const shift = useMemo(() => new OctaveShift(), []);
-  const score = useMemo(() => new LiveScore(), []);
-  const [scoreVersion, scoreChanged] = useReducer((n: number) => n + 1, 0);
+  const history = useMemo(() => new History<Sheet>(loadSheet(localStorage)), []);
+  const take = useMemo(() => new LiveTake(), []);
+  // the sheet, the take and the player change outside React; each change counts up
+  const [sheetVersion, sheetChanged] = useReducer((n: number) => n + 1, 0);
+  const [player, setPlayer] = useState<SheetPlayer | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   // kept mounted once opened, so it can slide shut and Verovio is fetched only when wanted
   const [sheetUsed, setSheetUsed] = useState(false);
-  // the sheet writes only while it is open; the MIDI callback reads this
+  const [sheetMode, setSheetMode] = useState<SheetMode>('write');
+  // the sheet writes only while it is open and in Write; the MIDI callback reads these
   const sheetOpenRef = useRef(false);
+  const sheetModeRef = useRef<SheetMode>('write');
   const [octave, setOctave] = useState<Octave>(0);
   const [midi, setMidi] = useState<MidiStatus>({ kind: 'connecting' });
   const [samples, setSamples] = useState<SampleState>('loading');
@@ -117,6 +136,8 @@ export function Playground() {
   const setupRef = useRef<DrumSetup>(setup);
   const armedRef = useRef<number | null>(null);
   const hitPadRef = useRef<(pad: number, velocity: number) => void>(() => {});
+  // ends the Write take and the metronome it started
+  const endTakeRef = useRef(() => {});
 
   const changeSetup = useCallback((next: DrumSetup) => {
     setupRef.current = next;
@@ -127,6 +148,8 @@ export function Playground() {
     setArmed(pad);
   }, []);
   const hitPad = useCallback((pad: number) => hitPadRef.current(pad, KEY_VELOCITY), []);
+
+  useEffect(() => saveSheet(localStorage, history.present), [history, sheetVersion]);
 
   useEffect(() => {
     saveSetup(localStorage, setup);
@@ -142,18 +165,43 @@ export function Playground() {
     const drums = new Drums(drumsChanged);
     setDrums(drums);
     const flash = (pad: number) => setHits((counts) => counts.map((n, i) => (i === pad ? n + 1 : n)));
-    const looper = new Looper((note, length, time) => {
+    /** Sounds a loop or sheet note at audio-clock `time` and shows it rising when it is heard. */
+    const sound = (pitch: number, velocity: number, length: number, time: number, by: Player) => {
       const draw = Tone.getDraw();
-      if (note.drum) {
-        drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
-        draw.schedule(() => flash(note.pitch), time);
-        return;
-      }
-      if (ready) piano.sampler.triggerAttackRelease(frequency(note.pitch), length, time, note.velocity);
-      draw.schedule(() => notes.press(note.pitch, note.velocity, seconds(), true), time);
-      draw.schedule(() => notes.release(note.pitch, seconds(), true), time + length);
+      if (ready) piano.sampler.triggerAttackRelease(frequency(pitch), length, time, velocity);
+      draw.schedule(() => notes.press(pitch, velocity, seconds(), by), time);
+      draw.schedule(() => notes.release(pitch, seconds(), by), time + length);
+    };
+    const looper = new Looper((note, length, time) => {
+      if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop');
+      drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
+      Tone.getDraw().schedule(() => flash(note.pitch), time);
     }, looperChanged);
     setLooper(looper);
+    const player = new SheetPlayer(
+      () => history.present,
+      () => Tone.now(),
+      (pitch, length, time) => sound(pitch, SHEET_VELOCITY, length, time, 'sheet'),
+      () => piano.sampler.releaseAll(),
+      sheetChanged,
+    );
+    setPlayer(player);
+    // the sheet when the take's first note goes on it: an empty one takes the loop tempo and meter
+    let takeSheet: Pick<Sheet, 'bpm' | 'signature'> = { bpm: history.present.bpm, signature: history.present.signature };
+    const writing = () => sheetOpenRef.current && sheetModeRef.current === 'write' && !player.playing;
+    endTakeRef.current = () => {
+      take.end();
+      looper.stopClick();
+    };
+    // a bar with no key down ends the phrase, so a pause is not written as bars of rest;
+    // the next key starts a new one on the next bar line. Playing the sheet ends it too.
+    const quiet = setInterval(() => {
+      const bar = (barLength(takeSheet.signature) * 15) / takeSheet.bpm;
+      if (take.running && (player.playing || take.quietFor(seconds()) >= bar)) {
+        endTakeRef.current();
+        sheetChanged();
+      }
+    }, QUIET_CHECK_MS);
     hitPadRef.current = (pad, velocity) => {
       drums.hit(setupRef.current.pads[pad], velocity, Tone.immediate());
       looper.hit(pad, velocity);
@@ -164,8 +212,7 @@ export function Playground() {
       looper.noteOff(pitch);
       if (ready) piano.sampler.triggerRelease(frequency(pitch), Tone.immediate());
     };
-    const unlisten = listenToMidi((event) => {
-      const now = seconds();
+    const unlisten = listenToMidi((event, now) => {
       if (event.kind !== 'pedal') {
         const armedPad = armedRef.current;
         if (armedPad !== null && event.kind === 'on') {
@@ -183,9 +230,24 @@ export function Playground() {
         const pitch = shift.press(event.pitch);
         if (pitch === null) return;
         notes.press(pitch, event.velocity, now);
-        if (sheetOpenRef.current) {
-          score.press(pitch, now, { bpm: looper.bpm, signature: looper.signature }, looper.secondsIntoBar());
-          scoreChanged();
+        if (writing()) {
+          if (!take.running) {
+            const sheet = history.present;
+            // only the time is taken: the notes go on whatever the sheet holds when each key comes up
+            takeSheet = sheet.notes.length ? { bpm: sheet.bpm, signature: sheet.signature } : { bpm: looper.bpm, signature: looper.signature };
+            // with no loops to keep in step with, the metronome takes the sheet's time
+            if (!looper.signatureLocked) {
+              looper.setBpm(takeSheet.bpm);
+              looper.setSignature(takeSheet.signature);
+            }
+            // the loop clock places the take in its bar only when the sheet keeps the same time
+            const inStep = takeSheet.bpm === looper.bpm && takeSheet.signature === looper.signature;
+            // a click to play along to, with this key on beat 1
+            if (inStep && looper.metronome) looper.startClick();
+            take.start(now, { bpm: takeSheet.bpm, beat: beatLength(takeSheet.signature), startAt: nextTakeStart(sheet), intoBar: inStep ? looper.secondsIntoBar() : 0 });
+          }
+          take.press(pitch, now);
+          sheetChanged();
         }
         dampers.press(pitch);
         looper.noteOn(pitch, event.velocity);
@@ -194,9 +256,15 @@ export function Playground() {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
         notes.release(pitch, now);
-        if (sheetOpenRef.current) {
-          score.release(pitch, now);
-          scoreChanged();
+        const written = take.release(pitch, now, gridSixteenths(looper.quantize));
+        if (written) {
+          let next = addNote({ ...history.present, ...takeSheet }, written.note).sheet;
+          for (const joined of written.joined) {
+            const earlier = next.notes.find((n) => n.pitch === joined.pitch && n.start === joined.start);
+            if (earlier) next = setLength(next, earlier.id, joined.length);
+          }
+          history.push(next);
+          sheetChanged();
         }
         if (dampers.release(pitch)) stop(pitch);
       } else {
@@ -205,12 +273,14 @@ export function Playground() {
       setHeld(notes.held());
     }, setMidi);
     return () => {
+      clearInterval(quiet);
       unlisten();
+      player.dispose();
       looper.dispose();
       drums.dispose();
       piano.dispose();
     };
-  }, [notes, shift, score, changeSetup, arm]);
+  }, [notes, shift, history, take, changeSetup, arm]);
 
   // a MIDI key is not a user gesture, so the browser lets sound start only on a click or a key here
   useEffect(() => {
@@ -225,6 +295,15 @@ export function Playground() {
   }, [soundOn]);
 
   const keyboard = midiStatus(midi);
+  const grid = gridSixteenths(looper?.quantize ?? 'Off');
+  // drawn from the take only when it changes, not on every loop beat
+  const pending = useMemo(() => take.sounding(seconds(), grid), [take, grid, sheetVersion]);
+  const editSheet = (next: Sheet) => {
+    // an edit that changes nothing, such as a length the note already has, is no step to undo
+    if (JSON.stringify(next) === JSON.stringify(history.present)) return;
+    history.push(next);
+    sheetChanged();
+  };
 
   return (
     <>
@@ -259,6 +338,10 @@ export function Playground() {
               sheetOpenRef.current = !sheetOpen;
               setSheetOpen(!sheetOpen);
               setSheetUsed(true);
+              if (sheetOpen) {
+                endTakeRef.current();
+                player?.pause();
+              }
             }}
           >
             Sheet
@@ -298,15 +381,34 @@ export function Playground() {
       <div className="play-area">
         <div className="play-column">
           <div className={sheetOpen ? 'sheet-slot open' : 'sheet-slot'}>
-            {sheetUsed && (
+            {sheetUsed && player && (
               <SheetPanel
-                score={score}
-                version={scoreVersion}
-                grid={gridSixteenths(looper?.quantize ?? 'Off')}
-                now={seconds}
+                sheet={history.present}
+                pending={pending}
+                mode={sheetMode}
+                onMode={(mode) => {
+                  sheetModeRef.current = mode;
+                  setSheetMode(mode);
+                  endTakeRef.current();
+                  sheetChanged();
+                }}
+                player={player}
+                grid={grid}
+                onEdit={editSheet}
+                canUndo={history.canUndo}
+                canRedo={history.canRedo}
+                onUndo={() => {
+                  history.undo();
+                  sheetChanged();
+                }}
+                onRedo={() => {
+                  history.redo();
+                  sheetChanged();
+                }}
                 onClear={() => {
-                  score.clear();
-                  scoreChanged();
+                  endTakeRef.current();
+                  player.seek(0);
+                  editSheet(clearSheet(history.present));
                 }}
               />
             )}

@@ -363,4 +363,78 @@ describe('Looper', () => {
       expect(tone.transport.start).toHaveBeenCalled();
     });
   });
+
+  describe('startClick and stopClick', () => {
+    it('starts the stopped transport from position 0 and reports the change', () => {
+      const looper = newLooper();
+      tone.transport.position = '3:0:0';
+      onChange.mockClear();
+      looper.startClick();
+      expect(tone.transport.position).toBe(0);
+      expect(tone.transport.start).toHaveBeenCalledWith(0);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing when the transport is already started', () => {
+      const looper = newLooper();
+      tone.transport.state = 'started';
+      tone.transport.position = '3:0:0';
+      onChange.mockClear();
+      looper.startClick();
+      expect(tone.transport.start).not.toHaveBeenCalled();
+      expect(tone.transport.position).toBe('3:0:0');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('stops the transport it started and clears the beat', () => {
+      const looper = newLooper();
+      looper.startClick();
+      looper.beat = { bar: 1, beat: 2, countIn: false };
+      onChange.mockClear();
+      looper.stopClick();
+      expect(tone.transport.stop).toHaveBeenCalledTimes(1);
+      expect(looper.beat).toBeNull();
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing the second time', () => {
+      const looper = newLooper();
+      looper.startClick();
+      looper.stopClick();
+      onChange.mockClear();
+      looper.stopClick();
+      expect(tone.transport.stop).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the click was never started', () => {
+      const looper = newLooper();
+      tone.transport.state = 'started';
+      looper.beat = { bar: 1, beat: 1, countIn: false };
+      onChange.mockClear();
+      looper.stopClick();
+      expect(tone.transport.stop).not.toHaveBeenCalled();
+      expect(looper.beat).toEqual({ bar: 1, beat: 1, countIn: false });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('leaves the transport running when a recording began after the click', () => {
+      const looper = newLooper();
+      looper.startClick();
+      looper.record();
+      looper.stopClick();
+      expect(tone.transport.stop).not.toHaveBeenCalled();
+      expect(tone.transport.state).toBe('started');
+    });
+
+    it('leaves the transport running when a layer is playing', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      tone.transport.state = 'stopped';
+      looper.startClick();
+      looper.stopClick();
+      expect(tone.transport.stop).not.toHaveBeenCalled();
+      expect(tone.transport.state).toBe('started');
+    });
+  });
 });
