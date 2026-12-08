@@ -11,6 +11,8 @@
   --accent: #f2b54d;
   /* loop notes; the same green as HAND_COLOR.loop */
   --loop: #4cc38a;
+  /* drum pads and drum loops */
+  --drum: #b08cff;
   --accent-ink: #1c1304;
   /* the accent, deepened until it stands out from black notes on white paper */
   --highlight: #e8590c;
@@ -741,6 +743,234 @@ input[type='range']::-moz-range-thumb {
 
 .layer > input {
   width: 16ch;
+}
+
+/* a loop of only drum hits */
+.layer.drums.playing {
+  border-color: var(--drum);
+}
+
+.layer.drums.playing > :first-child {
+  color: var(--drum);
+}
+
+/* ---------- drums ---------- */
+
+/* the stage and, when open, the drum panel beside it */
+.play-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.play-area .stage {
+  min-width: 0;
+}
+
+.drums {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 380px;
+  padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.drum-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.drum-head h2 {
+  margin: 0 auto 0 0;
+  font: 18px var(--display);
+}
+
+.drum-head .field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.drum-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.drum-status:empty {
+  display: none;
+}
+
+.drum-status.off {
+  color: var(--danger);
+}
+
+.drum-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* too narrow for both side by side: the drums go under the keyboard */
+@media (max-width: 720px) {
+  .play-area {
+    flex-direction: column;
+  }
+
+  .drums {
+    width: auto;
+    max-height: 55%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+.pads {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pad-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pad-cell select {
+  width: 100%;
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.pad {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 64px;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--control);
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.pad-cell.armed .pad {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.pad-name {
+  position: relative;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.pad-keys {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pad kbd,
+.key {
+  font: 600 12px system-ui, sans-serif;
+}
+
+.pad kbd {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+/* lights up on each hit, then fades */
+.pad-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--drum);
+  opacity: 0;
+  animation: pad-hit 0.3s ease-out;
+}
+
+@keyframes pad-hit {
+  from {
+    opacity: 0.85;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pad-flash {
+    animation-duration: 0.15s;
+  }
+}
+
+.key-map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.key-row {
+  display: flex;
+  gap: 3px;
+}
+
+/* each row starts a little further in, as on a keyboard */
+.key-row:nth-child(2) {
+  margin-left: 8px;
+}
+
+.key-row:nth-child(3) {
+  margin-left: 16px;
+}
+
+.key-row:nth-child(4) {
+  margin-left: 24px;
+}
+
+.key {
+  position: relative;
+  width: 30px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.key:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.key.assigned {
+  border-color: var(--drum);
+  color: var(--drum);
+}
+
+.key small {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-size: 9px;
 }
 
 /* the notes held down, over the top of the playground */

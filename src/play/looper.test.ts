@@ -30,6 +30,8 @@ const tone = vi.hoisted(() => {
   interface FakePart {
     loop: boolean;
     loopEnd: string;
+    /** the notes the part was made with */
+    notes: { tick: number; duration: number; pitch: number; drum: boolean }[];
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
@@ -65,7 +67,10 @@ vi.mock('tone', () => ({
     start = vi.fn();
     stop = vi.fn();
     dispose = vi.fn();
-    constructor() {
+    constructor(
+      _callback: unknown,
+      public notes: { tick: number; duration: number; pitch: number; drum: boolean }[],
+    ) {
       tone.parts.push(this);
     }
   },
@@ -199,7 +204,7 @@ describe('Looper', () => {
       recordOneNote(looper);
       expect(looper.recording).toBe('off');
       expect(looper.layers).toHaveLength(1);
-      expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', bars: 1, playing: true });
+      expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', bars: 1, playing: true, drums: false });
     });
 
     it('loops the layer over its bars from the bar line after Done', () => {
@@ -209,6 +214,88 @@ describe('Looper', () => {
       expect(part.loop).toBe(true);
       expect(part.loopEnd).toBe(`${BAR}i`);
       expect(part.start).toHaveBeenCalledWith(`${BAR}i`);
+    });
+  });
+
+  describe('drums', () => {
+    it('records a hit as a drum note one tick long', () => {
+      const looper = newLooper();
+      looper.setQuantize('Off');
+      looper.record();
+      tone.heardTick = 100;
+      looper.hit(3, 0.9);
+      tone.heardTick = 400;
+      looper.done();
+      expect(tone.parts[0].notes).toEqual([
+        expect.objectContaining({ tick: 100, duration: 1, pitch: 3, drum: true, velocity: 0.9 }),
+      ]);
+    });
+
+    it('ignores a hit while not recording', () => {
+      const looper = newLooper();
+      looper.hit(0, 1);
+      looper.record();
+      tone.heardTick = 400;
+      looper.done();
+      expect(looper.layers).toEqual([]);
+    });
+
+    it('does not let a note-off with the same number end a drum hit', () => {
+      const looper = newLooper();
+      looper.record();
+      tone.heardTick = 0;
+      looper.hit(5, 1);
+      tone.heardTick = 300;
+      looper.noteOff(5);
+      tone.heardTick = 400;
+      looper.done();
+      expect(tone.parts[0].notes[0]).toMatchObject({ pitch: 5, drum: true, duration: 1 });
+    });
+
+    it('still ends a piano note that shares its number with a drum pad', () => {
+      const looper = newLooper();
+      looper.setQuantize('Off');
+      looper.record();
+      tone.heardTick = 0;
+      looper.noteOn(5, 1);
+      looper.hit(5, 1);
+      tone.heardTick = 300;
+      looper.noteOff(5);
+      tone.heardTick = 400;
+      looper.done();
+      const piano = tone.parts[0].notes.find((note) => !note.drum);
+      expect(piano?.duration).toBe(300);
+    });
+
+    it('names a layer of only drum hits "Drums N" and marks it as drums', () => {
+      const looper = newLooper();
+      looper.record();
+      looper.hit(0, 1);
+      tone.heardTick = 400;
+      looper.done();
+      expect(looper.layers[0]).toMatchObject({ name: 'Drums 1', drums: true });
+    });
+
+    it('names a layer mixing drums and piano "Loop N" and not drums', () => {
+      const looper = newLooper();
+      looper.record();
+      looper.hit(0, 1);
+      looper.noteOn(60, 1);
+      tone.heardTick = 400;
+      looper.done();
+      expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', drums: false });
+    });
+
+    it('numbers layers across both kinds', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      looper.stopAll();
+      looper.record();
+      tone.heardTick = 0;
+      looper.hit(1, 1);
+      tone.heardTick = 400;
+      looper.done();
+      expect(looper.layers.map((layer) => layer.name)).toEqual(['Loop 1', 'Drums 2']);
     });
   });
 

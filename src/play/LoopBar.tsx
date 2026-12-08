@@ -43,7 +43,7 @@ function LayerChip({ looper, layer }: { looper: Looper; layer: Layer }) {
   const [editing, setEditing] = useState(false);
   const bars = `${layer.bars} ${layer.bars === 1 ? 'bar' : 'bars'}`;
   return (
-    <li className={layer.playing ? 'layer playing' : 'layer'}>
+    <li className={['layer', layer.playing && 'playing', layer.drums && 'drums'].filter(Boolean).join(' ')}>
       <button
         type="button"
         aria-label={`${layer.playing ? 'Stop' : 'Play'} ${layer.name}`}

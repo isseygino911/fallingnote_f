@@ -5,8 +5,8 @@ const PPQ = 192;
 const BAR = 768;
 const FROM = 768;
 
-function take(start: number, end: number | null = null, pitch = 60, velocity = 0.5): Take {
-  return { pitch, velocity, start, end };
+function take(start: number, end: number | null = null, pitch = 60, velocity = 0.5, drum = false): Take {
+  return { pitch, drum, velocity, start, end };
 }
 
 /** Bakes in 4/4 from the bar line at FROM, with no snapping unless `grid` says so. */
@@ -140,6 +140,11 @@ describe('bake', () => {
     it('is at least 1', () => {
       expect(bakeAt([take(FROM - 10, FROM - 5)], FROM + BAR)?.notes[0].duration).toBe(1);
     });
+
+    it('is 1 for a drum hit, which ends where it starts', () => {
+      const hit = take(FROM + 100, FROM + 100, 3, 0.9, true);
+      expect(bakeAt([hit], FROM + BAR)?.notes[0]).toMatchObject({ tick: 100, duration: 1 });
+    });
   });
 
   it('sorts the notes by tick', () => {
@@ -149,7 +154,15 @@ describe('bake', () => {
 
   it('carries pitch and velocity through', () => {
     const baked = bakeAt([take(FROM, null, 67, 0.7)], FROM + BAR);
-    expect(baked?.notes[0]).toMatchObject({ pitch: 67, velocity: 0.7 });
+    expect(baked?.notes[0]).toMatchObject({ pitch: 67, velocity: 0.7, drum: false });
+  });
+
+  it('carries the drum flag through, with the pad as the pitch', () => {
+    const baked = bakeAt([take(FROM, FROM, 5, 0.6, true), take(FROM + 100, null, 60)], FROM + BAR);
+    expect(baked?.notes.map((n) => [n.pitch, n.drum])).toEqual([
+      [5, true],
+      [60, false],
+    ]);
   });
 
   it('turns four sloppy beats of C–G–A–G into one bar on the beats', () => {

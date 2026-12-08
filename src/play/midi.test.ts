@@ -4,23 +4,25 @@ import type { MidiEvent, MidiStatus } from './midi.ts';
 
 describe('parseMidi', () => {
   it('reads a note-on with its velocity scaled to 0–1', () => {
-    expect(parseMidi([0x90, 60, 127])).toEqual({ kind: 'on', pitch: 60, velocity: 1 });
-    expect(parseMidi([0x90, 60, 64])).toEqual({ kind: 'on', pitch: 60, velocity: 64 / 127 });
+    expect(parseMidi([0x90, 60, 127])).toEqual({ kind: 'on', channel: 0, pitch: 60, velocity: 1 });
+    expect(parseMidi([0x90, 60, 64])).toEqual({ kind: 'on', channel: 0, pitch: 60, velocity: 64 / 127 });
   });
 
-  it('reads a note-on on any channel', () => {
-    expect(parseMidi([0x93, 72, 127])).toEqual({ kind: 'on', pitch: 72, velocity: 1 });
-    expect(parseMidi([0x9f, 48, 127])).toEqual({ kind: 'on', pitch: 48, velocity: 1 });
+  it('reads a note-on on any channel, reporting the channel', () => {
+    expect(parseMidi([0x93, 72, 127])).toEqual({ kind: 'on', channel: 3, pitch: 72, velocity: 1 });
+    expect(parseMidi([0x99, 36, 127])).toEqual({ kind: 'on', channel: 9, pitch: 36, velocity: 1 });
+    expect(parseMidi([0x9f, 48, 127])).toEqual({ kind: 'on', channel: 15, pitch: 48, velocity: 1 });
   });
 
-  it('reads a note-on with velocity 0 as a note-off', () => {
-    expect(parseMidi([0x90, 60, 0])).toEqual({ kind: 'off', pitch: 60 });
-    expect(parseMidi([0x93, 60, 0])).toEqual({ kind: 'off', pitch: 60 });
+  it('reads a note-on with velocity 0 as a note-off on its channel', () => {
+    expect(parseMidi([0x90, 60, 0])).toEqual({ kind: 'off', channel: 0, pitch: 60 });
+    expect(parseMidi([0x93, 60, 0])).toEqual({ kind: 'off', channel: 3, pitch: 60 });
   });
 
-  it('reads a note-off on any channel', () => {
-    expect(parseMidi([0x80, 60, 40])).toEqual({ kind: 'off', pitch: 60 });
-    expect(parseMidi([0x82, 61, 0])).toEqual({ kind: 'off', pitch: 61 });
+  it('reads a note-off on any channel, reporting the channel', () => {
+    expect(parseMidi([0x80, 60, 40])).toEqual({ kind: 'off', channel: 0, pitch: 60 });
+    expect(parseMidi([0x82, 61, 0])).toEqual({ kind: 'off', channel: 2, pitch: 61 });
+    expect(parseMidi([0x89, 38, 20])).toEqual({ kind: 'off', channel: 9, pitch: 38 });
   });
 
   it('reads the sustain pedal: down from 64, up below', () => {
@@ -119,7 +121,7 @@ describe('listenToMidi', () => {
     input.onmidimessage?.({ data: new Uint8Array([0xf8]) });
     input.onmidimessage?.({ data: new Uint8Array([0xb0, 64, 127]) });
     expect(events).toEqual([
-      { kind: 'on', pitch: 60, velocity: 1 },
+      { kind: 'on', channel: 0, pitch: 60, velocity: 1 },
       { kind: 'pedal', down: true },
     ]);
   });
@@ -133,7 +135,7 @@ describe('listenToMidi', () => {
     (access.onstatechange as unknown as () => void)();
     expect(statuses.at(-1)).toEqual({ kind: 'ready', inputs: ['Piano', 'Late'] });
     late.onmidimessage?.({ data: new Uint8Array([0x80, 61, 0]) });
-    expect(events).toEqual([{ kind: 'off', pitch: 61 }]);
+    expect(events).toEqual([{ kind: 'off', channel: 0, pitch: 61 }]);
   });
 
   it('stops listening to every input when stopped', async () => {

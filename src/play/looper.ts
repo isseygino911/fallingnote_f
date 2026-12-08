@@ -10,6 +10,8 @@ export interface Layer {
   name: string;
   bars: number;
   playing: boolean;
+  /** holds only drum hits */
+  drums: boolean;
 }
 
 interface LayerPart extends Layer {
@@ -181,13 +183,20 @@ export class Looper {
   /** A note started sounding; `pitch` as heard. */
   noteOn(pitch: number, velocity: number) {
     if (this.recording === 'off') return;
-    this.takes.push({ pitch, velocity, start: this.nowTick(), end: null });
+    this.takes.push({ pitch, drum: false, velocity, start: this.nowTick(), end: null });
+  }
+
+  /** A drum pad (from 0) was hit. */
+  hit(pad: number, velocity: number) {
+    if (this.recording === 'off') return;
+    const start = this.nowTick();
+    this.takes.push({ pitch: pad, drum: true, velocity, start, end: start });
   }
 
   /** A note stopped sounding: its key came up, or the pedal let it go. */
   noteOff(pitch: number) {
     if (this.recording === 'off') return;
-    const take = this.takes.find((t) => t.pitch === pitch && t.end === null);
+    const take = this.takes.find((t) => !t.drum && t.pitch === pitch && t.end === null);
     if (take) take.end = this.nowTick();
   }
 
@@ -224,7 +233,8 @@ export class Looper {
     part.loopEnd = `${bars * this.meter.barTicks}i`;
     part.start(`${startTick}i`);
     const id = ++this.lastId;
-    this.layers.push({ id, name: `Loop ${id}`, bars, playing: true, part });
+    const drums = notes.every((note) => note.drum);
+    this.layers.push({ id, name: `${drums ? 'Drums' : 'Loop'} ${id}`, bars, playing: true, drums, part });
   }
 
   /** Every layer from bar 1. */

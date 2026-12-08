@@ -8,7 +8,7 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 | `/song/<id>` | **Falling notes** over an 88-key keyboard: speed, seek, loop A/B, transpose with a sampled piano, note names, MIDI export. |
 | `/song/<id>/sheet` | **Sheet music**: the song as a two-staff piano score, drawn with Verovio. The notes sounding now are highlighted and kept in view; tap a note to jump there. Speed, seek, PDF download (A4, 300 dpi), and Remake score under More. The score takes about half a minute to make the first time. |
 | `/transpose` | **Transpose a sheet**: upload a sheet, change its key, download a PDF or MEI. Nothing is stored and there is no audio. |
-| `/play` | **Play**: a USB MIDI keyboard, live. Each key lights on the keyboard and its note rises while held. |
+| `/play` | **Play**: a USB MIDI keyboard and eight drum pads, live. Each key lights on the keyboard and its note rises while held. |
 
 `?t=<seconds>` on a song address opens it at that position.
 
@@ -67,10 +67,33 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   up to a sixteenth early counts as the downbeat.
 - Layers: as many as wanted, all in step. Each is a chip with play/stop (a
   stopped layer comes back in at the next bar line), its name **Loop N · K
-  bars** (click to rename), and **×** to delete. Loop notes rise in green.
+  bars** or **Drums N · K bars** (click to rename), and **×** to delete. Loop
+  notes rise in green; a drum-only layer is violet.
 - **Play all** restarts every layer from bar 1. **Stop all** stops everything,
   including the metronome and a recording.
 - Nothing is saved: layers are gone when the page is left.
+- Drums: the **Drums** button in the top bar opens a side panel of eight pads,
+  5–8 on top and 1–4 below. It opens to the right of the keyboard, which narrows
+  to make room; under 720px wide it opens under the keyboard instead. It starts
+  closed on each visit. Hit a pad by click, by its computer key (default A S D F
+  bottom, Q W E R top; these work only while the panel is open), or by a MIDI pad
+  (these work while it is closed too). Hits flash the pad; they are not drawn on
+  the rising notes.
+- **Kit** (TR-808, Casio-RZ1, LM-2, MFB-512, Roland CR-8000) fills all eight
+  pads. Each pad's own sound can be changed from its menu to any sound of any kit.
+- Samples come from smplr's DrumMachine, loaded from smpldsnds.github.io the
+  first time a kit is used. Pads are silent while a kit loads; the status line
+  shows **Loading drums…**, or **Drum samples failed to load**.
+- **Set up keys & pads**: click a pad, then press a computer key or hit a MIDI
+  pad to assign it. The key map shows each assignment. **Esc** cancels;
+  **Reset keys & pads** restores the defaults. Saved in localStorage under
+  `tonika.drums`.
+- MIDI drums: notes on channel 10 are drums: 36 kick, 38 snare, 42 closed hat,
+  46 open hat, 39 clap, 45 low tom, 50 high tom, 49 crash, for pads 1–8. A note
+  learned in set-up plays its pad on any channel, and no longer plays piano.
+- Loops: recording keeps drum hits with the piano notes. A take of only drum
+  hits becomes a **Drums N** layer. Drum loops play each pad's current sound, so
+  changing a pad's sound changes every loop that uses it.
 - Needs Web MIDI: Chrome or Edge, on localhost or HTTPS (Safari has none).
   Browsers start sound only after a click or key press on the page, so a
   **Turn on sound** button shows until then.
@@ -78,7 +101,10 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   and inputs, `liveNotes.ts` keeps the notes played, `dampers.ts` the sustain
   pedal, `octaveShift.ts` the −8/+8 shift. The loop bar: `LoopBar.tsx` is the
   bar, `looper.ts` the layers, transport, metronome and recording, `loops.ts`
-  the meters, quantize and turning a recording into a loop.
+  the meters, quantize and turning a recording into a loop. The drums:
+  `DrumPanel.tsx` is the panel, `drumKits.ts` the kits and their sounds,
+  `drumSetup.ts` the pads' sounds, keys and MIDI notes (saved), `drums.ts` the
+  smplr drum machines.
 
 ## Layout of `src/`
 

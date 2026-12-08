@@ -28,9 +28,11 @@ export function gridTicks(quantize: Quantize, ppq: number): number {
   return quantize === 'Off' ? 0 : (ppq * 4) / Number(quantize.slice(2));
 }
 
-/** One note played while recording, in ticks. */
+/** One note or drum hit played while recording, in ticks. */
 export interface Take {
+  /** the MIDI pitch; for a drum hit, the pad (from 0) */
   pitch: number;
+  drum: boolean;
   /** 0–1 */
   velocity: number;
   start: number;
@@ -38,11 +40,13 @@ export interface Take {
   end: number | null;
 }
 
-/** One note of a loop: `tick` from the loop's start. */
+/** One note or drum hit of a loop: `tick` from the loop's start. */
 export interface LoopNote {
   tick: number;
   duration: number;
+  /** the MIDI pitch; for a drum hit, the pad (from 0) */
   pitch: number;
+  drum: boolean;
   velocity: number;
 }
 
@@ -74,6 +78,7 @@ export function bake(takes: Take[], from: number, to: number, barTicks: number, 
       tick,
       duration: Math.max(1, Math.min(sounded, length - tick)),
       pitch: take.pitch,
+      drum: take.drum,
       velocity: take.velocity,
     });
   }

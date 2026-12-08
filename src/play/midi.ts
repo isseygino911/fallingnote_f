@@ -1,7 +1,7 @@
 /** What the playground cares about in a MIDI message. */
 export type MidiEvent =
-  | { kind: 'on'; pitch: number; velocity: number }
-  | { kind: 'off'; pitch: number }
+  | { kind: 'on'; channel: number; pitch: number; velocity: number }
+  | { kind: 'off'; channel: number; pitch: number }
   | { kind: 'pedal'; down: boolean };
 
 const NOTE_OFF = 0x80;
@@ -10,17 +10,18 @@ const CONTROL_CHANGE = 0xb0;
 const SUSTAIN = 64;
 
 /**
- * Reads one MIDI message on any channel. A note-on with velocity 0 is a
- * note-off, as most keyboards send it; velocity is 0–1. Anything else
+ * Reads one MIDI message on any channel (0–15). A note-on with velocity 0 is
+ * a note-off, as most keyboards send it; velocity is 0–1. Anything else
  * (clock, aftertouch, other controllers) is null.
  */
 export function parseMidi(data: ArrayLike<number>): MidiEvent | null {
   if (data.length < 3) return null;
   const type = data[0] & 0xf0;
+  const channel = data[0] & 0x0f;
   const a = data[1];
   const b = data[2];
-  if (type === NOTE_ON && b > 0) return { kind: 'on', pitch: a, velocity: b / 127 };
-  if (type === NOTE_ON || type === NOTE_OFF) return { kind: 'off', pitch: a };
+  if (type === NOTE_ON && b > 0) return { kind: 'on', channel, pitch: a, velocity: b / 127 };
+  if (type === NOTE_ON || type === NOTE_OFF) return { kind: 'off', channel, pitch: a };
   if (type === CONTROL_CHANGE && a === SUSTAIN) return { kind: 'pedal', down: b >= 64 };
   return null;
 }
