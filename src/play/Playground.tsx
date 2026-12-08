@@ -19,6 +19,7 @@ import { LiveNotes } from './liveNotes.ts';
 import { LiveTake } from './liveTake.ts';
 import { LoopControls, LoopLayers } from './LoopBar.tsx';
 import { Looper } from './looper.ts';
+import { loadLoops, saveLoops } from './loopStore.ts';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
@@ -30,6 +31,7 @@ import type { SheetMode } from './SheetPanel.tsx';
 import { SheetPanel } from './SheetPanel.tsx';
 import { SheetPlayer } from './sheetPlayer.ts';
 import { loadSheet, saveSheet } from './sheetStore.ts';
+import { TrackView } from './TrackView.tsx';
 
 /** How hard a pad hit by click or computer key is. */
 const KEY_VELOCITY = 0.8;
@@ -124,6 +126,7 @@ export function Playground() {
   const [held, setHeld] = useState<number[]>([]);
   const [looper, setLooper] = useState<Looper | null>(null);
   const [, looperChanged] = useReducer((n: number) => n + 1, 0);
+  const [tracksOpen, setTracksOpen] = useState(false);
   const [drums, setDrums] = useState<Drums | null>(null);
   const [, drumsChanged] = useReducer((n: number) => n + 1, 0);
   const [setup, setSetup] = useState(() => loadSetup(localStorage));
@@ -172,11 +175,25 @@ export function Playground() {
       draw.schedule(() => notes.press(pitch, velocity, seconds(), by), time);
       draw.schedule(() => notes.release(pitch, seconds(), by), time + length);
     };
-    const looper = new Looper((note, length, time) => {
-      if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop');
-      drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
-      Tone.getDraw().schedule(() => flash(note.pitch), time);
-    }, looperChanged);
+    // the looper changes on every beat; it is saved only when what is kept has changed
+    let saved = '';
+    const looper = new Looper(
+      (note, length, time) => {
+        if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop');
+        drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
+        Tone.getDraw().schedule(() => flash(note.pitch), time);
+      },
+      () => {
+        const snapshot = looper.snapshot();
+        const keep = JSON.stringify(snapshot);
+        if (keep !== saved) {
+          saved = keep;
+          saveLoops(localStorage, snapshot);
+        }
+        looperChanged();
+      },
+    );
+    looper.restore(loadLoops(localStorage));
     setLooper(looper);
     const player = new SheetPlayer(
       () => history.present,
@@ -349,6 +366,14 @@ export function Playground() {
           <button
             type="button"
             className="toggle"
+            aria-pressed={tracksOpen}
+            onClick={() => setTracksOpen(!tracksOpen)}
+          >
+            Tracks
+          </button>
+          <button
+            type="button"
+            className="toggle"
             aria-pressed={drumsOpen}
             aria-controls="drum-panel"
             onClick={() => {
@@ -376,7 +401,7 @@ export function Playground() {
           </p>
         </div>
       </div>
-      {looper && <LoopLayers looper={looper} />}
+      {looper && (tracksOpen ? <TrackView looper={looper} /> : <LoopLayers looper={looper} />)}
       {/* the drums open beside the keyboard, which narrows to make room */}
       <div className="play-area">
         <div className="play-column">

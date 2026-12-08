@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Looper } from './looper.ts';
+import type { SavedLoops } from './loopStore.ts';
 
 const BAR = 768;
 
@@ -30,6 +31,8 @@ const tone = vi.hoisted(() => {
   interface FakePart {
     loop: boolean;
     loopEnd: string;
+    /** what the part calls for each note as it comes round */
+    callback: (time: number, note: unknown) => void;
     /** the notes the part was made with */
     notes: { tick: number; duration: number; pitch: number; drum: boolean }[];
     start: ReturnType<typeof vi.fn>;
@@ -68,7 +71,7 @@ vi.mock('tone', () => ({
     stop = vi.fn();
     dispose = vi.fn();
     constructor(
-      _callback: unknown,
+      public callback: (time: number, note: unknown) => void,
       public notes: { tick: number; duration: number; pitch: number; drum: boolean }[],
     ) {
       tone.parts.push(this);
@@ -105,6 +108,11 @@ function looperWithTwoLayers() {
   recordOneNote(looper);
   looper.stopAll();
   return looper;
+}
+
+/** Plays the first note of a layer's part, as the transport would when it comes round. */
+function fireFirstNote(part: (typeof tone.parts)[number]) {
+  part.callback(0, part.notes[0]);
 }
 
 describe('Looper', () => {
@@ -207,6 +215,21 @@ describe('Looper', () => {
       expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', bars: 1, playing: true, drums: false });
     });
 
+    it('makes the layer audible: neither muted nor soloed', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      expect(looper.layers[0]).toMatchObject({ muted: false, solo: false });
+    });
+
+    it('keeps the baked notes on the layer', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      const [layer] = looper.layers;
+      expect(layer.notes).toHaveLength(1);
+      expect(layer.notes[0]).toMatchObject({ pitch: 60, drum: false, velocity: 0.8 });
+      expect(tone.parts[0].notes).toEqual(layer.notes.map((note) => expect.objectContaining(note)));
+    });
+
     it('loops the layer over its bars from the bar line after Done', () => {
       const looper = newLooper();
       recordOneNote(looper);
@@ -214,6 +237,12 @@ describe('Looper', () => {
       expect(part.loop).toBe(true);
       expect(part.loopEnd).toBe(`${BAR}i`);
       expect(part.start).toHaveBeenCalledWith(`${BAR}i`);
+    });
+
+    it('notes the tick the layer starts from: the end of the bars recorded', () => {
+      const looper = newLooper();
+      recordOneNote(looper);
+      expect(looper.layers[0].from).toBe(BAR);
     });
   });
 
@@ -311,6 +340,7 @@ describe('Looper', () => {
       looper.toggleLayer(id);
       expect(part.stop).toHaveBeenCalled();
       expect(looper.layers[0].playing).toBe(false);
+      expect(looper.layers[0].from).toBeNull();
     });
 
     it('restarts a stopped layer at the next bar line while the transport runs', () => {
@@ -320,6 +350,13 @@ describe('Looper', () => {
       looper.toggleLayer(id);
       expect(part.start).toHaveBeenLastCalledWith(`${2 * BAR}i`);
       expect(looper.layers[0].playing).toBe(true);
+      expect(looper.layers[0].from).toBe(2 * BAR);
+    });
+
+    it('starts a stopped layer from 0 while the transport is stopped', () => {
+      const looper = looperWithTwoLayers();
+      looper.toggleLayer(looper.layers[0].id);
+      expect(looper.layers[0]).toMatchObject({ playing: true, from: 0 });
     });
 
     it('renames a layer, trimming the name', () => {
@@ -342,6 +379,90 @@ describe('Looper', () => {
     });
   });
 
+  describe('mute and solo', () => {
+    function looperWithTwoPlayingLayers() {
+      const looper = looperWithTwoLayers();
+      looper.playAll();
+      onChange.mockClear();
+      return { looper, first: looper.layers[0], second: looper.layers[1] };
+    }
+
+    it('flips mute and reports the change', () => {
+      const { looper, first } = looperWithTwoPlayingLayers();
+      looper.toggleMute(first.id);
+      expect(first.muted).toBe(true);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      looper.toggleMute(first.id);
+      expect(first.muted).toBe(false);
+    });
+
+    it('flips solo and reports the change', () => {
+      const { looper, first } = looperWithTwoPlayingLayers();
+      looper.toggleSolo(first.id);
+      expect(first.solo).toBe(true);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      looper.toggleSolo(first.id);
+      expect(first.solo).toBe(false);
+    });
+
+    it('hears every layer while none is muted or soloed', () => {
+      const { looper, first, second } = looperWithTwoPlayingLayers();
+      expect(looper.audible(first)).toBe(true);
+      expect(looper.audible(second)).toBe(true);
+    });
+
+    it('does not hear a muted layer', () => {
+      const { looper, first, second } = looperWithTwoPlayingLayers();
+      looper.toggleMute(first.id);
+      expect(looper.audible(first)).toBe(false);
+      expect(looper.audible(second)).toBe(true);
+    });
+
+    it('hears only the soloed layers', () => {
+      const { looper, first, second } = looperWithTwoPlayingLayers();
+      looper.toggleSolo(first.id);
+      expect(looper.audible(first)).toBe(true);
+      expect(looper.audible(second)).toBe(false);
+      looper.toggleSolo(second.id);
+      expect(looper.audible(second)).toBe(true);
+    });
+
+    it('does not hear a layer that is both muted and soloed', () => {
+      const { looper, first } = looperWithTwoPlayingLayers();
+      looper.toggleSolo(first.id);
+      looper.toggleMute(first.id);
+      expect(looper.audible(first)).toBe(false);
+    });
+
+    it('plays the notes of an audible layer', () => {
+      looperWithTwoPlayingLayers();
+      fireFirstNote(tone.parts[0]);
+      expect(playNote).toHaveBeenCalledTimes(1);
+    });
+
+    it('plays no note of a muted layer, without stopping or restarting it', () => {
+      const { looper, first } = looperWithTwoPlayingLayers();
+      const [part] = tone.parts;
+      const starts = part.start.mock.calls.length;
+      const stops = part.stop.mock.calls.length;
+      looper.toggleMute(first.id);
+      fireFirstNote(part);
+      expect(playNote).not.toHaveBeenCalled();
+      expect(first.playing).toBe(true);
+      expect(part.start.mock.calls).toHaveLength(starts);
+      expect(part.stop.mock.calls).toHaveLength(stops);
+    });
+
+    it('plays no note of a layer while another is soloed', () => {
+      const { looper, second } = looperWithTwoPlayingLayers();
+      looper.toggleSolo(second.id);
+      fireFirstNote(tone.parts[0]);
+      expect(playNote).not.toHaveBeenCalled();
+      fireFirstNote(tone.parts[1]);
+      expect(playNote).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('stopAll and playAll', () => {
     it('stops the transport and marks every layer stopped', () => {
       const looper = looperWithTwoLayers();
@@ -350,6 +471,7 @@ describe('Looper', () => {
       looper.stopAll();
       expect(tone.transport.stop).toHaveBeenCalled();
       expect(looper.layers.map((layer) => layer.playing)).toEqual([false, false]);
+      expect(looper.layers.map((layer) => layer.from)).toEqual([null, null]);
       for (const part of tone.parts) expect(part.stop).toHaveBeenLastCalledWith(0);
     });
 
@@ -358,9 +480,115 @@ describe('Looper', () => {
       expect(looper.layers.map((layer) => layer.playing)).toEqual([false, false]);
       tone.transport.start.mockClear();
       looper.playAll();
-      for (const part of tone.parts) expect(part.start).toHaveBeenLastCalledWith(0);
+      for (const part of tone.parts) expect(part.start).toHaveBeenLastCalledWith('0i');
       expect(looper.layers.map((layer) => layer.playing)).toEqual([true, true]);
+      expect(looper.layers.map((layer) => layer.from)).toEqual([0, 0]);
       expect(tone.transport.start).toHaveBeenCalled();
+    });
+  });
+
+  describe('heardTick and barTicks', () => {
+    it('answers the tick being heard while the transport runs', () => {
+      const looper = newLooper();
+      tone.transport.state = 'started';
+      tone.heardTick = 1234;
+      expect(looper.heardTick()).toBe(1234);
+    });
+
+    it('answers null while the transport is stopped', () => {
+      const looper = newLooper();
+      tone.heardTick = 1234;
+      expect(looper.heardTick()).toBeNull();
+    });
+
+    it('counts the ticks of a bar in the current signature', () => {
+      const looper = newLooper();
+      expect(looper.barTicks).toBe(BAR);
+      looper.setSignature('3/4');
+      expect(looper.barTicks).toBe(576);
+    });
+  });
+
+  describe('snapshot and restore', () => {
+    const SAVED: SavedLoops = {
+      bpm: 120,
+      signature: '3/4',
+      quantize: '1/16',
+      layers: [
+        {
+          name: 'Bass',
+          bars: 2,
+          muted: true,
+          solo: false,
+          notes: [{ tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 }],
+        },
+        {
+          name: 'Kick',
+          bars: 1,
+          muted: false,
+          solo: true,
+          notes: [{ tick: 96, duration: 1, pitch: 2, drum: true, velocity: 1 }],
+        },
+      ],
+    };
+
+    it('snapshots the tempo, meter, quantize and the layers worth saving', () => {
+      const looper = newLooper();
+      looper.setBpm(110);
+      looper.setQuantize('1/4');
+      recordOneNote(looper);
+      looper.toggleMute(looper.layers[0].id);
+      const [layer] = looper.layers;
+      expect(looper.snapshot()).toEqual({
+        bpm: 110,
+        signature: '4/4',
+        quantize: '1/4',
+        layers: [{ name: 'Loop 1', bars: 1, notes: layer.notes, muted: true, solo: false }],
+      });
+    });
+
+    it('restores the tempo, meter and quantize', () => {
+      const looper = newLooper();
+      looper.restore(SAVED);
+      expect(looper).toMatchObject({ bpm: 120, signature: '3/4', quantize: '1/16' });
+      expect(tone.transport.bpm.value).toBe(120);
+    });
+
+    it('rebuilds the layers stopped, with their name, bars, notes and flags', () => {
+      const looper = newLooper();
+      looper.restore(SAVED);
+      expect(looper.layers).toHaveLength(2);
+      expect(looper.layers[0]).toMatchObject({ ...SAVED.layers[0], drums: false, playing: false, from: null });
+      expect(looper.layers[1]).toMatchObject({ ...SAVED.layers[1], drums: true, playing: false, from: null });
+      expect(looper.layers[0].id).not.toBe(looper.layers[1].id);
+    });
+
+    it('gives the rebuilt parts the saved notes, without starting them', () => {
+      const looper = newLooper();
+      looper.restore(SAVED);
+      expect(tone.parts).toHaveLength(2);
+      expect(tone.parts[0].notes).toEqual(SAVED.layers[0].notes.map((note) => expect.objectContaining(note)));
+      for (const part of tone.parts) expect(part.start).not.toHaveBeenCalled();
+    });
+
+    it('reports the change', () => {
+      const looper = newLooper();
+      onChange.mockClear();
+      looper.restore(SAVED);
+      expect(onChange).toHaveBeenCalled();
+    });
+
+    it('snapshots what it restored', () => {
+      const looper = newLooper();
+      looper.restore(SAVED);
+      expect(looper.snapshot()).toEqual(SAVED);
+    });
+
+    it('keeps a restored muted layer silent', () => {
+      const looper = newLooper();
+      looper.restore(SAVED);
+      fireFirstNote(tone.parts[0]);
+      expect(playNote).not.toHaveBeenCalled();
     });
   });
 

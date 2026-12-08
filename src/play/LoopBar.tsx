@@ -39,43 +39,65 @@ function Tempo({ looper }: { looper: Looper }) {
 }
 
 /** A layer: its name (click to rename), how long it is, play or stop, delete. */
-function LayerChip({ looper, layer }: { looper: Looper; layer: Layer }) {
+/** Stops the layer at once, or starts it at the next bar line. */
+export function LayerPlay({ looper, layer }: { looper: Looper; layer: Layer }) {
+  return (
+    <button
+      type="button"
+      className="layer-play"
+      aria-label={`${layer.playing ? 'Stop' : 'Play'} ${layer.name}`}
+      onClick={() => looper.toggleLayer(layer.id)}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={layer.playing ? 'M6 6h12v12H6z' : 'M8 5l11 7-11 7z'} />
+      </svg>
+    </button>
+  );
+}
+
+/** The layer's name with how long it is; click to rename. */
+export function LayerName({ looper, layer }: { looper: Looper; layer: Layer }) {
   const [editing, setEditing] = useState(false);
   const bars = `${layer.bars} ${layer.bars === 1 ? 'bar' : 'bars'}`;
+  return editing ? (
+    <input
+      type="text"
+      aria-label="Layer name"
+      defaultValue={layer.name}
+      autoFocus
+      onBlur={(e) => {
+        looper.renameLayer(layer.id, e.target.value);
+        setEditing(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') setEditing(false);
+      }}
+    />
+  ) : (
+    <button type="button" className="layer-name" title="Rename" onClick={() => setEditing(true)}>
+      {layer.name} · {bars}
+    </button>
+  );
+}
+
+export function LayerDelete({ looper, layer }: { looper: Looper; layer: Layer }) {
   return (
-    <li className={['layer', layer.playing && 'playing', layer.drums && 'drums'].filter(Boolean).join(' ')}>
-      <button
-        type="button"
-        aria-label={`${layer.playing ? 'Stop' : 'Play'} ${layer.name}`}
-        onClick={() => looper.toggleLayer(layer.id)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d={layer.playing ? 'M6 6h12v12H6z' : 'M8 5l11 7-11 7z'} />
-        </svg>
-      </button>
-      {editing ? (
-        <input
-          type="text"
-          aria-label="Layer name"
-          defaultValue={layer.name}
-          autoFocus
-          onBlur={(e) => {
-            looper.renameLayer(layer.id, e.target.value);
-            setEditing(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            if (e.key === 'Escape') setEditing(false);
-          }}
-        />
-      ) : (
-        <button type="button" className="layer-name" title="Rename" onClick={() => setEditing(true)}>
-          {layer.name} · {bars}
-        </button>
-      )}
-      <button type="button" aria-label={`Delete ${layer.name}`} onClick={() => looper.deleteLayer(layer.id)}>
-        ×
-      </button>
+    <button type="button" aria-label={`Delete ${layer.name}`} onClick={() => looper.deleteLayer(layer.id)}>
+      ×
+    </button>
+  );
+}
+
+export const layerClass = (base: string, layer: Layer) =>
+  [base, layer.playing && 'playing', layer.drums && 'drum-loop'].filter(Boolean).join(' ');
+
+function LayerChip({ looper, layer }: { looper: Looper; layer: Layer }) {
+  return (
+    <li className={layerClass('layer', layer)}>
+      <LayerPlay looper={looper} layer={layer} />
+      <LayerName looper={looper} layer={layer} />
+      <LayerDelete looper={looper} layer={layer} />
     </li>
   );
 }

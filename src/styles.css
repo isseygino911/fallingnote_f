@@ -835,12 +835,149 @@ button.toggle[aria-pressed='true'] {
 }
 
 /* a loop of only drum hits */
-.layer.drums.playing {
+.layer.drum-loop.playing {
   border-color: var(--drum);
 }
 
-.layer.drums.playing > :first-child {
+.layer.drum-loop.playing > :first-child {
   color: var(--drum);
+}
+
+/* ---------- tracks: the loop layers as DAW-style rows ---------- */
+
+.tracks {
+  --head: 300px;
+  position: relative;
+  max-height: 45%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.track {
+  display: grid;
+  grid-template-columns: var(--head) 1fr;
+  border-bottom: 1px solid var(--border);
+}
+
+.track-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.track-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-right: 1px solid var(--border);
+}
+
+.track-head > button {
+  min-width: 32px;
+  border: 0;
+  background: none;
+}
+
+.track-head > .layer-name {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-head > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.track.playing .layer-play {
+  color: var(--loop);
+}
+
+.track.drum-loop.playing .layer-play {
+  color: var(--drum);
+}
+
+.track-head > button.toggle[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* bar lines every 1/--bars of the lane */
+.ruler,
+.lane {
+  background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(100% / var(--bars)));
+}
+
+.ruler {
+  display: grid;
+  grid-template-columns: repeat(var(--bars), 1fr);
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+}
+
+.ruler > li {
+  padding: 4px 6px;
+}
+
+.lane {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.lane .pass {
+  fill: color-mix(in srgb, var(--loop) 8%, transparent);
+}
+
+.lane .note {
+  fill: var(--loop);
+}
+
+.track.drum-loop .lane .pass {
+  fill: color-mix(in srgb, var(--drum) 8%, transparent);
+}
+
+.track.drum-loop .lane .note {
+  fill: var(--drum);
+}
+
+/* stopped, muted, or left out by a solo */
+.track:not(.playing) .lane,
+.track.silent .lane {
+  opacity: 0.4;
+}
+
+.tracks-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
+
+.playhead-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--head);
+  right: 0;
+  pointer-events: none;
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
 }
 
 /* ---------- drums ---------- */

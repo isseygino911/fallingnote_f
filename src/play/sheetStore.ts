@@ -5,7 +5,7 @@ import { EMPTY_SHEET } from './sheet.ts';
 
 const STORAGE_KEY = 'tonika.sheet';
 
-const whole = (value: unknown, min: number, max = Infinity) =>
+export const whole = (value: unknown, min: number, max = Infinity) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 
 const isNote = (value: unknown): value is SheetNote => {

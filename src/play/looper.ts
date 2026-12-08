@@ -1,4 +1,5 @@
 import * as Tone from 'tone';
+import type { SavedLoops } from './loopStore.ts';
 import type { Baked, LoopNote, Meter, Quantize, Take, TimeSignature } from './loops.ts';
 import { bake, gridTicks, meter, nextBar } from './loops.ts';
 
@@ -12,6 +13,12 @@ export interface Layer {
   playing: boolean;
   /** holds only drum hits */
   drums: boolean;
+  notes: LoopNote[];
+  /** silenced without stopping */
+  muted: boolean;
+  solo: boolean;
+  /** the transport tick the loop last started from; null while stopped */
+  from: number | null;
 }
 
 interface LayerPart extends Layer {
@@ -77,6 +84,10 @@ export class Looper {
     return meter(this.signature, this.transport.PPQ);
   }
 
+  get barTicks() {
+    return this.meter.barTicks;
+  }
+
   private get running() {
     return this.transport.state === 'started';
   }
@@ -113,6 +124,11 @@ export class Looper {
       this.onChange();
     }, time);
   };
+
+  /** The transport tick being heard now; null while stopped. */
+  heardTick() {
+    return this.running ? this.nowTick() : null;
+  }
 
   /** Seconds since the bar line being heard; 0 while stopped. */
   secondsIntoBar() {
@@ -243,7 +259,10 @@ export class Looper {
         ? bake(this.takes, this.recordFrom, to, barTicks, gridTicks(this.quantize, this.transport.PPQ), this.transport.PPQ)
         : null;
     this.endRecording();
-    if (baked) this.addLayer(baked, this.recordFrom + baked.bars * barTicks);
+    if (baked) {
+      const layer = this.addLayer(baked);
+      this.startLayer(layer, this.recordFrom + baked.bars * barTicks);
+    }
     this.onChange();
   }
 
@@ -254,17 +273,79 @@ export class Looper {
     this.recordStartId = undefined;
   }
 
-  private addLayer({ bars, notes }: Baked, startTick: number) {
-    const part = new Tone.Part<LoopNote & { time: string }>(
-      (time, note) => this.playNote(note, this.seconds(note.duration), time),
-      notes.map((note) => ({ ...note, time: `${note.tick}i` })),
-    );
-    part.loop = true;
-    part.loopEnd = `${bars * this.meter.barTicks}i`;
-    part.start(`${startTick}i`);
+  /** A new layer, stopped. */
+  private addLayer({ bars, notes }: Baked, saved?: Pick<Layer, 'name' | 'muted' | 'solo'>): LayerPart {
     const id = ++this.lastId;
     const drums = notes.every((note) => note.drum);
-    this.layers.push({ id, name: `${drums ? 'Drums' : 'Loop'} ${id}`, bars, playing: true, drums, part });
+    const layer: LayerPart = {
+      id,
+      name: `${drums ? 'Drums' : 'Loop'} ${id}`,
+      muted: false,
+      solo: false,
+      ...saved,
+      bars,
+      playing: false,
+      drums,
+      notes,
+      from: null,
+      part: new Tone.Part<LoopNote & { time: string }>(
+        (time, note) => this.audible(layer) && this.playNote(note, this.seconds(note.duration), time),
+        notes.map((note) => ({ ...note, time: `${note.tick}i` })),
+      ),
+    };
+    layer.part.loop = true;
+    layer.part.loopEnd = `${bars * this.meter.barTicks}i`;
+    this.layers.push(layer);
+    return layer;
+  }
+
+  private startLayer(layer: LayerPart, tick: number) {
+    layer.part.start(`${tick}i`);
+    layer.playing = true;
+    layer.from = tick;
+  }
+
+  /** Heard: not muted, and soloed when any layer is. */
+  audible(layer: Layer) {
+    return !layer.muted && (layer.solo || !this.layers.some((l) => l.solo));
+  }
+
+  toggleMute(id: number) {
+    this.change(id, (layer) => (layer.muted = !layer.muted));
+  }
+
+  toggleSolo(id: number) {
+    this.change(id, (layer) => (layer.solo = !layer.solo));
+  }
+
+  private change(id: number, apply: (layer: LayerPart) => void) {
+    const layer = this.layers.find((l) => l.id === id);
+    if (!layer) return;
+    apply(layer);
+    this.onChange();
+  }
+
+  /** What to keep across reloads. */
+  snapshot(): SavedLoops {
+    return {
+      bpm: this.bpm,
+      signature: this.signature,
+      quantize: this.quantize,
+      layers: this.layers.map(({ name, bars, notes, muted, solo }) => ({ name, bars, notes, muted, solo })),
+    };
+  }
+
+  /** Puts back what `snapshot` kept, every layer stopped. */
+  restore({ bpm, signature, quantize, layers }: SavedLoops) {
+    for (const layer of this.layers) layer.part.dispose();
+    this.layers = [];
+    this.bpm = bpm;
+    this.transport.bpm.value = bpm;
+    this.signature = signature;
+    this.applySignature();
+    this.quantize = quantize;
+    for (const { name, bars, notes, muted, solo } of layers) this.addLayer({ bars, notes }, { name, muted, solo });
+    this.onChange();
   }
 
   /** Every layer from bar 1. */
@@ -273,8 +354,7 @@ export class Looper {
     this.transport.stop();
     for (const layer of this.layers) {
       layer.part.stop(0);
-      layer.part.start(0);
-      layer.playing = true;
+      this.startLayer(layer, 0);
     }
     this.startTransport();
     this.onChange();
@@ -287,6 +367,7 @@ export class Looper {
     for (const layer of this.layers) {
       layer.part.stop(0);
       layer.playing = false;
+      layer.from = null;
     }
     this.beat = null;
     this.onChange();
@@ -298,14 +379,15 @@ export class Looper {
     if (!layer) return;
     if (layer.playing) {
       layer.part.stop();
+      layer.playing = false;
+      layer.from = null;
     } else if (this.running) {
-      layer.part.start(`${nextBar(this.transport.ticks, this.meter.barTicks)}i`);
+      this.startLayer(layer, nextBar(this.transport.ticks, this.meter.barTicks));
     } else {
       layer.part.stop(0);
-      layer.part.start(0);
+      this.startLayer(layer, 0);
       this.startTransport();
     }
-    layer.playing = !layer.playing;
     this.onChange();
   }
 
