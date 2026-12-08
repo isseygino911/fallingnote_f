@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import * as Tone from 'tone';
 import { AppNav } from '../AppNav.tsx';
 import type { SampleState } from '../clock/piano.ts';
@@ -6,10 +6,11 @@ import { createPiano } from '../clock/piano.ts';
 import { animateKeyboard } from '../player/animate.ts';
 import { drawFrame } from '../player/render.ts';
 import { longestNote } from '../player/visible.ts';
-import type { Hand } from '../shared/hands.ts';
 import { noteName } from '../shared/key.ts';
 import { Dampers } from './dampers.ts';
 import { LiveNotes } from './liveNotes.ts';
+import { LoopBar } from './LoopBar.tsx';
+import { Looper } from './looper.ts';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
@@ -17,10 +18,9 @@ import { OctaveShift } from './octaveShift.ts';
 
 /** Seconds a released note is kept: the renderer shows 3 s above the keyboard, so by then it is gone. */
 const KEEP = 3;
-const MIDDLE_C = 60;
 
 const seconds = () => performance.now() / 1000;
-const handOf = (pitch: number): Hand => (pitch < MIDDLE_C ? 'L' : 'R');
+const frequency = (pitch: number) => Tone.mtof(pitch as Tone.Unit.MidiNote);
 
 function midiMessage(status: MidiStatus): string {
   switch (status.kind) {
@@ -55,9 +55,9 @@ function LiveCanvas({ notes }: { notes: LiveNotes }) {
         width,
         height,
         keys,
-        notes: frame,
-        hands: frame.map((note) => handOf(note.p)),
-        maxDuration: longestNote(frame),
+        notes: frame.notes,
+        hands: frame.voices,
+        maxDuration: longestNote(frame.notes),
         now,
         offset: 0,
         showNames: true,
@@ -65,7 +65,7 @@ function LiveCanvas({ notes }: { notes: LiveNotes }) {
     });
   }, [notes]);
 
-  return <canvas ref={canvasRef} role="img" aria-label="Notes you play, rising from a piano keyboard" />;
+  return <canvas ref={canvasRef} role="img" aria-label="Notes you and your loops play, rising from a piano keyboard" />;
 }
 
 /** Play a MIDI keyboard: hear a sampled piano and see each note on screen as it is played. */
@@ -77,6 +77,8 @@ export function Playground() {
   const [samples, setSamples] = useState<SampleState>('loading');
   const [soundOn, setSoundOn] = useState(() => Tone.getContext().state === 'running');
   const [held, setHeld] = useState<number[]>([]);
+  const [looper, setLooper] = useState<Looper | null>(null);
+  const [, looperChanged] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => {
     let ready = false;
@@ -84,9 +86,17 @@ export function Playground() {
       ready = state === 'ready';
       setSamples(state);
     });
+    const looper = new Looper((note, length, time) => {
+      if (ready) piano.sampler.triggerAttackRelease(frequency(note.pitch), length, time, note.velocity);
+      const draw = Tone.getDraw();
+      draw.schedule(() => notes.press(note.pitch, note.velocity, seconds(), true), time);
+      draw.schedule(() => notes.release(note.pitch, seconds(), true), time + length);
+    }, looperChanged);
+    setLooper(looper);
     const dampers = new Dampers();
     const stop = (pitch: number) => {
-      if (ready) piano.sampler.triggerRelease(Tone.mtof(pitch as Tone.Unit.MidiNote), Tone.immediate());
+      looper.noteOff(pitch);
+      if (ready) piano.sampler.triggerRelease(frequency(pitch), Tone.immediate());
     };
     const unlisten = listenToMidi((event) => {
       const now = seconds();
@@ -95,7 +105,8 @@ export function Playground() {
         if (pitch === null) return;
         notes.press(pitch, event.velocity, now);
         dampers.press(pitch);
-        if (ready) piano.sampler.triggerAttack(Tone.mtof(pitch as Tone.Unit.MidiNote), Tone.immediate(), event.velocity);
+        looper.noteOn(pitch, event.velocity);
+        if (ready) piano.sampler.triggerAttack(frequency(pitch), Tone.immediate(), event.velocity);
       } else if (event.kind === 'off') {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
@@ -108,6 +119,7 @@ export function Playground() {
     }, setMidi);
     return () => {
       unlisten();
+      looper.dispose();
       piano.dispose();
     };
   }, [notes, shift]);
@@ -157,6 +169,7 @@ export function Playground() {
           </button>
         )}
       </div>
+      {looper && <LoopBar looper={looper} />}
       <main className="stage">
         <LiveCanvas notes={notes} />
         <p className="held" aria-hidden="true">

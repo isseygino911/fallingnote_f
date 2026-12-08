@@ -9,6 +9,8 @@
   --gold: #cfb27a;
   --muted: #9a9aa5;
   --accent: #f2b54d;
+  /* loop notes; the same green as HAND_COLOR.loop */
+  --loop: #4cc38a;
   --accent-ink: #1c1304;
   /* the accent, deepened until it stands out from black notes on white paper */
   --highlight: #e8590c;
@@ -51,6 +53,7 @@ button,
 select,
 input[type='url'],
 input[type='text'],
+input[type='number'],
 input:not([type]) {
   min-height: var(--tap);
   border: 1px solid var(--border);
@@ -630,6 +633,114 @@ input[type='range']::-moz-range-thumb {
 
 .midi-status.off {
   color: var(--muted);
+}
+
+/* ---------- loops ---------- */
+
+.loop-bar .field,
+.loop-bar .tempo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.loop-bar .tempo {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  background: var(--control);
+}
+
+.loop-bar .tempo input {
+  width: 5ch;
+  min-height: calc(var(--tap) - 2px);
+  border: 0;
+  background: none;
+  text-align: right;
+  font-weight: 600;
+}
+
+/* fixed width: the controls after it must not move as the count changes */
+.beat-counter {
+  width: 11ch;
+  color: var(--text);
+  font: 20px var(--display);
+  text-align: center;
+  animation: beat 0.25s ease-out;
+}
+
+.beat-counter.downbeat {
+  color: var(--accent);
+}
+
+.beat-counter.stopped {
+  color: var(--muted);
+  animation: none;
+}
+
+@keyframes beat {
+  from {
+    transform: scale(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beat-counter {
+    animation: none;
+  }
+}
+
+.record-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.record.danger .record-dot {
+  background: var(--accent-ink);
+}
+
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  list-style: none;
+}
+
+.layer {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--control);
+}
+
+.layer.playing {
+  border-color: var(--loop);
+}
+
+.layer > button,
+.layer > input {
+  border: 0;
+  background: none;
+}
+
+.layer.playing > :first-child {
+  color: var(--loop);
+}
+
+.layer-name {
+  font-weight: 500;
+}
+
+.layer > input {
+  width: 16ch;
 }
 
 /* the notes held down, over the top of the playground */

@@ -51,12 +51,34 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   **+8** (8va) an octave higher. Only one is on; clicking the lit one turns it
   off. A key held when the shift changes still stops the note it started. Notes
   pushed past A0–C8 are ignored.
+- Loop bar: **Tempo** (− / number / +, 40–240 BPM, default 90; loops follow a
+  change). **Time signature** (2/4, 3/4, 4/4, 6/8) is locked while any layer
+  exists. **Quantize** (Off, 1/4, 1/8, 1/16; default 1/8) snaps where notes
+  start and keeps how long they were held. **Metronome** (on by default)
+  accents the downbeat, and beat 4 in 6/8. **Count-in** (on by default) is one
+  bar. The beat counter shows bar.beat.
+- **Record**: with nothing playing, a count-in (when on) then recording from
+  bar 1. With loops playing, recording starts at the next bar line. The button
+  reads **Cancel** during the count-in and **Done** while recording. Done rounds
+  the length up to whole bars, and the new layer starts looping at the next bar
+  line.
+- What is recorded is what is heard: the octave shift and the sustain pedal are
+  included. A note still sounding at the loop's end is cut there. A note struck
+  up to a sixteenth early counts as the downbeat.
+- Layers: as many as wanted, all in step. Each is a chip with play/stop (a
+  stopped layer comes back in at the next bar line), its name **Loop N · K
+  bars** (click to rename), and **×** to delete. Loop notes rise in green.
+- **Play all** restarts every layer from bar 1. **Stop all** stops everything,
+  including the metronome and a recording.
+- Nothing is saved: layers are gone when the page is left.
 - Needs Web MIDI: Chrome or Edge, on localhost or HTTPS (Safari has none).
   Browsers start sound only after a click or key press on the page, so a
   **Turn on sound** button shows until then.
 - Code: `src/play/`. `Playground.tsx` is the page, `midi.ts` reads MIDI messages
   and inputs, `liveNotes.ts` keeps the notes played, `dampers.ts` the sustain
-  pedal, `octaveShift.ts` the −8/+8 shift.
+  pedal, `octaveShift.ts` the −8/+8 shift. The loop bar: `LoopBar.tsx` is the
+  bar, `looper.ts` the layers, transport, metronome and recording, `loops.ts`
+  the meters, quantize and turning a recording into a loop.
 
 ## Layout of `src/`
 

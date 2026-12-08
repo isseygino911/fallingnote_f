@@ -1,20 +1,32 @@
+import type { Voice } from '../player/handColors.ts';
 import type { Note } from '../shared/types.ts';
+
+const MIDDLE_C = 60;
 
 interface Played {
   p: number;
   v: number;
+  voice: Voice;
   start: number;
-  /** null while the key is down */
+  /** null while it sounds */
   end: number | null;
 }
 
 /** Shortest bar drawn, in seconds, so a key down for less than a frame still shows. */
 const MIN_LENGTH = 0.01;
 
+export interface LiveFrame {
+  /** sorted by start, as the renderer wants */
+  notes: Note[];
+  /** who plays each of `notes` */
+  voices: Voice[];
+}
+
 /**
- * The notes played live, kept for `keep` seconds after their key comes up.
+ * The notes played live and by loops, kept for `keep` seconds after they end.
  * `frame` hands them to the falling-notes renderer with time mirrored about
- * `now`, so a held note grows up from its key and a finished one floats away.
+ * `now`, so a sounding note grows up from its key and a finished one floats
+ * away. A live note is the left hand below middle C, the right hand from it.
  * Times are in seconds on one clock of the caller's choosing.
  */
 export class LiveNotes {
@@ -22,36 +34,45 @@ export class LiveNotes {
 
   constructor(private readonly keep: number) {}
 
-  press(pitch: number, velocity: number, time: number) {
+  private voiceOf(pitch: number, loop: boolean): Voice {
+    if (loop) return 'loop';
+    return pitch < MIDDLE_C ? 'L' : 'R';
+  }
+
+  press(pitch: number, velocity: number, time: number, loop = false) {
     // a key struck again without a note-off ends its earlier note
-    this.release(pitch, time);
-    this.played.push({ p: pitch, v: velocity, start: time, end: null });
+    this.release(pitch, time, loop);
+    this.played.push({ p: pitch, v: velocity, voice: this.voiceOf(pitch, loop), start: time, end: null });
   }
 
-  release(pitch: number, time: number) {
-    for (const note of this.played) if (note.p === pitch && note.end === null) note.end = time;
+  /** Ends the live note at `pitch`, or with `loop` the loop's note there. */
+  release(pitch: number, time: number, loop = false) {
+    const voice = this.voiceOf(pitch, loop);
+    for (const note of this.played) if (note.p === pitch && note.voice === voice && note.end === null) note.end = time;
   }
 
-  /** Pitches whose key is down, low to high. */
+  /** Pitches whose key is down, low to high; loop notes are not keys. */
   held(): number[] {
     return this.played
-      .filter((note) => note.end === null)
+      .filter((note) => note.end === null && note.voice !== 'loop')
       .map((note) => note.p)
       .sort((a, b) => a - b);
   }
 
   /**
-   * The notes to draw at `now`, sorted by start as the renderer wants. A note
-   * still held starts at `now` (it is sounding); one released `x` seconds ago
-   * starts `x` seconds ahead, so it sits `x` seconds above the keyboard.
+   * The notes to draw at `now`. One still sounding starts at `now`; one that
+   * ended `x` seconds ago starts `x` seconds ahead, so it sits `x` seconds
+   * above the keyboard.
    */
-  frame(now: number): Note[] {
+  frame(now: number): LiveFrame {
     this.played = this.played.filter((note) => note.end === null || note.end > now - this.keep);
-    return this.played
+    const drawn = this.played
       .map((note) => {
         const end = note.end ?? now;
-        return { t: 2 * now - end, d: Math.max(MIN_LENGTH, end - note.start), p: note.p, v: note.v };
+        const shown: Note = { t: 2 * now - end, d: Math.max(MIN_LENGTH, end - note.start), p: note.p, v: note.v };
+        return { shown, voice: note.voice };
       })
-      .sort((a, b) => a.t - b.t);
+      .sort((a, b) => a.shown.t - b.shown.t);
+    return { notes: drawn.map((d) => d.shown), voices: drawn.map((d) => d.voice) };
   }
 }

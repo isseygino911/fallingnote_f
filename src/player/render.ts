@@ -1,6 +1,6 @@
 import { noteName, pitchClassName } from '../shared/key.ts';
-import type { Hand } from '../shared/hands.ts';
 import type { Note } from '../shared/types.ts';
+import type { Voice } from './handColors.ts';
 import { HAND_COLOR } from './handColors.ts';
 import type { KeyRect } from './keyboard.ts';
 import type { Sparks } from './sparks.ts';
@@ -63,8 +63,8 @@ export interface Frame {
   /** from keyLayout(width) */
   keys: KeyRect[];
   notes: Note[];
-  /** from assignHands(notes) */
-  hands: Hand[];
+  /** who plays each note, e.g. from assignHands(notes) */
+  hands: Voice[];
   /** from longestNote(notes) */
   maxDuration: number;
   now: number;
@@ -115,7 +115,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
 
   const [start, end] = visibleRange(notes, now, now + LOOKAHEAD, frame.maxDuration);
   /** the hand sounding each key, if any */
-  const lit = new Array<Hand | undefined>(keys.length);
+  const lit = new Array<Voice | undefined>(keys.length);
 
   ctx.save();
   ctx.beginPath();

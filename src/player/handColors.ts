@@ -1,5 +1,8 @@
 import type { Hand } from '../shared/hands.ts';
 
+/** Who plays a note: either hand, or a loop on the Play page. */
+export type Voice = Hand | 'loop';
+
 interface HandColor {
   /** falling note on a white key; also a lit white key */
   note: string;
@@ -13,8 +16,8 @@ interface HandColor {
   blackNoteLabel: string;
 }
 
-/** Amber against blue, the right hand also the lighter of the two. */
-export const HAND_COLOR: Record<Hand, HandColor> = {
+/** Amber against blue, the right hand also the lighter of the two; loops in green. */
+export const HAND_COLOR: Record<Voice, HandColor> = {
   R: {
     note: '#f2b54d',
     sounding: '#ffdf9c',
@@ -28,5 +31,12 @@ export const HAND_COLOR: Record<Hand, HandColor> = {
     blackNote: '#2b5cae',
     blackSounding: '#4c8ade',
     blackNoteLabel: '#e6efff',
+  },
+  loop: {
+    note: '#4cc38a',
+    sounding: '#a6f0c6',
+    blackNote: '#2f8a5d',
+    blackSounding: '#45b37c',
+    blackNoteLabel: '#0c2418',
   },
 };
