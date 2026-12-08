@@ -112,6 +112,11 @@ export class Looper {
     }, time);
   };
 
+  /** Seconds since the bar line being heard; 0 while stopped. */
+  secondsIntoBar() {
+    return this.running ? this.seconds(this.nowTick() % this.meter.barTicks) : 0;
+  }
+
   setBpm(bpm: number) {
     this.bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(bpm)));
     this.transport.bpm.value = this.bpm;

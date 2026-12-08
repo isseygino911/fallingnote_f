@@ -14,12 +14,14 @@ import { Drums } from './drums.ts';
 import type { DrumSetup } from './drumSetup.ts';
 import { isDrumNote, loadSetup, padForMidi, saveSetup, withNote } from './drumSetup.ts';
 import { LiveNotes } from './liveNotes.ts';
-import { LoopBar } from './LoopBar.tsx';
+import { gridSixteenths, LiveScore } from './liveScore.ts';
+import { LoopControls, LoopLayers } from './LoopBar.tsx';
 import { Looper } from './looper.ts';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
 import { OctaveShift } from './octaveShift.ts';
+import { SheetPanel } from './SheetPanel.tsx';
 
 /** How hard a pad hit by click or computer key is. */
 const KEY_VELOCITY = 0.8;
@@ -30,25 +32,34 @@ const KEEP = 3;
 const seconds = () => performance.now() / 1000;
 const frequency = (pitch: number) => Tone.mtof(pitch as Tone.Unit.MidiNote);
 
-function midiMessage(status: MidiStatus): string {
+/** The keyboard's status: a short label for the toolbar, the full sentence for its tooltip. */
+function midiStatus(status: MidiStatus): { ok: boolean; label: string; detail: string } {
   switch (status.kind) {
     case 'connecting':
-      return 'Looking for MIDI keyboards…';
+      return { ok: false, label: 'Looking for MIDI…', detail: 'Looking for MIDI keyboards…' };
     case 'unsupported':
-      return 'This browser cannot read MIDI keyboards. Open Tonika in Chrome or Edge.';
+      return {
+        ok: false,
+        label: 'No MIDI in this browser',
+        detail: 'This browser cannot read MIDI keyboards. Open Tonika in Chrome or Edge.',
+      };
     case 'denied':
-      return 'MIDI access was blocked. Allow it in the site settings, then reload.';
+      return {
+        ok: false,
+        label: 'MIDI blocked',
+        detail: 'MIDI access was blocked. Allow it in the site settings, then reload.',
+      };
     case 'ready':
       return status.inputs.length
-        ? `Connected: ${status.inputs.join(', ')}`
-        : 'No MIDI keyboard connected. Plug one in by USB.';
+        ? { ok: true, label: status.inputs.join(', '), detail: `Connected: ${status.inputs.join(', ')}` }
+        : { ok: false, label: 'No keyboard', detail: 'No MIDI keyboard connected. Plug one in by USB.' };
   }
 }
 
 const SOUND_STATUS: Record<SampleState, string> = {
   loading: 'Loading piano…',
-  ready: 'Sampled piano',
-  error: 'Piano samples failed to load',
+  ready: 'Piano',
+  error: 'Piano failed to load',
 };
 
 /** Draws the live notes rising from the keyboard, every frame. */
@@ -80,6 +91,13 @@ function LiveCanvas({ notes }: { notes: LiveNotes }) {
 export function Playground() {
   const notes = useMemo(() => new LiveNotes(KEEP), []);
   const shift = useMemo(() => new OctaveShift(), []);
+  const score = useMemo(() => new LiveScore(), []);
+  const [scoreVersion, scoreChanged] = useReducer((n: number) => n + 1, 0);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // kept mounted once opened, so it can slide shut and Verovio is fetched only when wanted
+  const [sheetUsed, setSheetUsed] = useState(false);
+  // the sheet writes only while it is open; the MIDI callback reads this
+  const sheetOpenRef = useRef(false);
   const [octave, setOctave] = useState<Octave>(0);
   const [midi, setMidi] = useState<MidiStatus>({ kind: 'connecting' });
   const [samples, setSamples] = useState<SampleState>('loading');
@@ -92,6 +110,8 @@ export function Playground() {
   const [setup, setSetup] = useState(() => loadSetup(localStorage));
   const [armed, setArmed] = useState<number | null>(null);
   const [drumsOpen, setDrumsOpen] = useState(false);
+  // stays true while the panel slides shut, so it is unmounted only once out of sight
+  const [drumsShown, setDrumsShown] = useState(false);
   const [hits, setHits] = useState(() => Array<number>(PAD_COUNT).fill(0));
   // the MIDI and loop callbacks outlive renders, so they read these
   const setupRef = useRef<DrumSetup>(setup);
@@ -163,6 +183,10 @@ export function Playground() {
         const pitch = shift.press(event.pitch);
         if (pitch === null) return;
         notes.press(pitch, event.velocity, now);
+        if (sheetOpenRef.current) {
+          score.press(pitch, now, { bpm: looper.bpm, signature: looper.signature }, looper.secondsIntoBar());
+          scoreChanged();
+        }
         dampers.press(pitch);
         looper.noteOn(pitch, event.velocity);
         if (ready) piano.sampler.triggerAttack(frequency(pitch), Tone.immediate(), event.velocity);
@@ -170,6 +194,10 @@ export function Playground() {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
         notes.release(pitch, now);
+        if (sheetOpenRef.current) {
+          score.release(pitch, now);
+          scoreChanged();
+        }
         if (dampers.release(pitch)) stop(pitch);
       } else {
         dampers.setPedal(event.down).forEach(stop);
@@ -182,7 +210,7 @@ export function Playground() {
       drums.dispose();
       piano.dispose();
     };
-  }, [notes, shift, changeSetup, arm]);
+  }, [notes, shift, score, changeSetup, arm]);
 
   // a MIDI key is not a user gesture, so the browser lets sound start only on a click or a key here
   useEffect(() => {
@@ -196,70 +224,116 @@ export function Playground() {
     };
   }, [soundOn]);
 
+  const keyboard = midiStatus(midi);
+
   return (
     <>
       <AppNav current="play" />
-      <div className="bar">
-        <p className={midi.kind === 'ready' && midi.inputs.length ? 'midi-status' : 'midi-status off'} role="status">
-          {midiMessage(midi)}
-        </p>
-        <div className="group" role="group" aria-label="Octave">
-          {([-1, 1] as const).map((step) => (
-            <button
-              key={step}
-              type="button"
-              aria-pressed={octave === step}
-              aria-label={step < 0 ? 'Octave down' : 'Octave up'}
-              onClick={() => {
-                const next = octave === step ? 0 : step;
-                shift.octave = next;
-                setOctave(next);
-              }}
-            >
-              {step < 0 ? '−8' : '+8'}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          aria-pressed={drumsOpen}
-          aria-controls="drum-panel"
-          onClick={() => {
-            setDrumsOpen(!drumsOpen);
-            arm(null);
-          }}
-        >
-          Drums
-        </button>
-        {soundOn ? (
-          <p className="sound-status">{SOUND_STATUS[samples]}</p>
-        ) : (
-          // the window listener above starts the sound; this button is where to click
-          <button type="button" className="primary">
-            Turn on sound
+      <div className="bar toolbar">
+        {looper && <LoopControls looper={looper} />}
+        <div className="zone instrument" role="group" aria-label="Instrument">
+          <div className="group" role="group" aria-label="Octave">
+            {([-1, 1] as const).map((step) => (
+              <button
+                key={step}
+                type="button"
+                className="toggle"
+                aria-pressed={octave === step}
+                aria-label={step < 0 ? 'Octave down' : 'Octave up'}
+                onClick={() => {
+                  const next = octave === step ? 0 : step;
+                  shift.octave = next;
+                  setOctave(next);
+                }}
+              >
+                {step < 0 ? '−8' : '+8'}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={sheetOpen}
+            aria-controls="sheet-panel"
+            onClick={() => {
+              sheetOpenRef.current = !sheetOpen;
+              setSheetOpen(!sheetOpen);
+              setSheetUsed(true);
+            }}
+          >
+            Sheet
           </button>
-        )}
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={drumsOpen}
+            aria-controls="drum-panel"
+            onClick={() => {
+              setDrumsOpen(!drumsOpen);
+              if (!drumsOpen) setDrumsShown(true);
+              arm(null);
+            }}
+          >
+            Drums
+          </button>
+          {!soundOn && (
+            // the window listener above starts the sound; this button is where to click
+            <button type="button" className="primary">
+              Turn on sound
+            </button>
+          )}
+          <p
+            className={keyboard.ok && samples !== 'error' ? 'status-pill' : 'status-pill off'}
+            role="status"
+            title={soundOn ? `${keyboard.detail}\n${SOUND_STATUS[samples]}` : keyboard.detail}
+          >
+            <span className="status-dot" aria-hidden="true" />
+            <span className="status-label">{keyboard.label}</span>
+            {soundOn && samples !== 'ready' && <span>· {SOUND_STATUS[samples]}</span>}
+          </p>
+        </div>
       </div>
-      {looper && <LoopBar looper={looper} />}
+      {looper && <LoopLayers looper={looper} />}
       {/* the drums open beside the keyboard, which narrows to make room */}
       <div className="play-area">
-        <main className="stage">
-          <LiveCanvas notes={notes} />
-          <p className="held" aria-hidden="true">
-            {held.length ? held.map(noteName).join('  ') : 'Play a key'}
-          </p>
-        </main>
-        {drums && drumsOpen && (
-          <DrumPanel
-            setup={setup}
-            onSetup={changeSetup}
-            state={drums.state(setup.pads)}
-            hits={hits}
-            onHit={hitPad}
-            armed={armed}
-            onArm={arm}
-          />
-        )}
+        <div className="play-column">
+          <div className={sheetOpen ? 'sheet-slot open' : 'sheet-slot'}>
+            {sheetUsed && (
+              <SheetPanel
+                score={score}
+                version={scoreVersion}
+                grid={gridSixteenths(looper?.quantize ?? 'Off')}
+                now={seconds}
+                onClear={() => {
+                  score.clear();
+                  scoreChanged();
+                }}
+              />
+            )}
+          </div>
+          <main className="stage">
+            <LiveCanvas notes={notes} />
+            <p className="held" aria-hidden="true">
+              {held.length ? held.map(noteName).join('  ') : 'Play a key'}
+            </p>
+          </main>
+        </div>
+        <div
+          className={drumsOpen ? 'drum-slot open' : 'drum-slot'}
+          onTransitionEnd={(e) => e.target === e.currentTarget && !drumsOpen && setDrumsShown(false)}
+        >
+          {drums && drumsShown && (
+            <DrumPanel
+              setup={setup}
+              onSetup={changeSetup}
+              state={drums.state(setup.pads)}
+              hits={hits}
+              onHit={hitPad}
+              armed={armed}
+              onArm={arm}
+            />
+          )}
+        </div>
       </div>
     </>
   );

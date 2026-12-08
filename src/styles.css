@@ -627,20 +627,66 @@ input[type='range']::-moz-range-thumb {
   min-height: 0;
 }
 
-.midi-status {
-  flex: 1;
-  padding: 4px;
-  font-size: 13px;
-}
-
-.midi-status.off {
-  color: var(--muted);
-}
-
 /* ---------- loops ---------- */
 
-.loop-bar .field,
-.loop-bar .tempo {
+/* ---------- play toolbar ---------- */
+
+/* one row in three zones: transport, timing, instrument */
+.toolbar {
+  row-gap: 8px;
+  column-gap: 0;
+}
+
+.zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.zone:first-child {
+  padding-left: 0;
+}
+
+.zone + .zone {
+  border-left: 1px solid var(--border);
+}
+
+.zone.instrument {
+  margin-left: auto;
+  padding-right: 0;
+  border-left: 0;
+}
+
+.zone svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+/* on/off settings: quiet until switched on, so they never compete with Record */
+button.toggle {
+  padding: 0 8px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+button.toggle:hover {
+  color: var(--text);
+}
+
+button.toggle[aria-pressed='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.toolbar .field,
+.toolbar .tempo {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -648,13 +694,13 @@ input[type='range']::-moz-range-thumb {
   font-size: 13px;
 }
 
-.loop-bar .tempo {
+.toolbar .tempo {
   padding: 0 8px;
   border: 1px solid var(--border);
   background: var(--control);
 }
 
-.loop-bar .tempo input {
+.toolbar .tempo input {
   width: 5ch;
   min-height: calc(var(--tap) - 2px);
   border: 0;
@@ -663,12 +709,19 @@ input[type='range']::-moz-range-thumb {
   font-weight: 600;
 }
 
-/* fixed width: the controls after it must not move as the count changes */
+/* a small LCD; fixed width so nothing after it moves as the count changes */
 .beat-counter {
-  width: 11ch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 7em;
+  height: var(--tap);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
   color: var(--text);
-  font: 20px var(--display);
-  text-align: center;
+  font: 15px var(--display);
+  font-variant-numeric: tabular-nums;
   animation: beat 0.25s ease-out;
 }
 
@@ -679,6 +732,42 @@ input[type='range']::-moz-range-thumb {
 .beat-counter.stopped {
   color: var(--muted);
   animation: none;
+}
+
+/* the keyboard and sound, as a dot and a short name; the full sentence is its tooltip */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 12px;
+  min-height: 32px;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status-label {
+  max-width: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--loop);
+}
+
+.status-pill.off {
+  color: var(--muted);
+}
+
+.status-pill.off .status-dot {
+  background: var(--danger);
 }
 
 @keyframes beat {
@@ -767,9 +856,107 @@ input[type='range']::-moz-range-thumb {
   min-width: 0;
 }
 
+/* the sheet above the stage, the drums beside both */
+.play-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* slides the sheet open above the keyboard, which gets shorter to make room */
+.sheet-slot {
+  display: flex;
+  flex-shrink: 0;
+  height: 0;
+  overflow: hidden;
+  transition: height 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sheet-slot.open {
+  height: 42%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-slot {
+    transition-duration: 1ms;
+  }
+}
+
+.sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+}
+
+.sheet-head h2 {
+  margin: 0;
+  font: 17px var(--display);
+}
+
+.sheet-hint {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0 max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+}
+
+/* paper, like Sheet's pages: Verovio draws in black */
+.sheet-paper {
+  border-radius: 6px;
+  background: #fff;
+  color: #000;
+}
+
+.sheet-paper > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* slides the drum panel open beside the stage; the panel keeps its width so nothing inside reflows */
+.drum-slot {
+  display: flex;
+  justify-content: flex-end;
+  width: 0;
+  overflow: hidden;
+  transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.drum-slot.open {
+  width: 380px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* near zero, not none: closing still needs its transitionend to unmount the panel */
+  .drum-slot {
+    transition-duration: 1ms;
+  }
+}
+
 .drums {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 12px;
   width: 380px;
   padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px;
@@ -825,9 +1012,20 @@ input[type='range']::-moz-range-thumb {
     flex-direction: column;
   }
 
-  .drums {
+  .drum-slot {
+    width: auto;
+    max-height: 0;
+    transition-property: max-height;
+  }
+
+  .drum-slot.open {
     width: auto;
     max-height: 55%;
+  }
+
+  .drums {
+    flex: 1;
+    width: auto;
     border-top: 1px solid var(--border);
     border-left: 0;
   }
