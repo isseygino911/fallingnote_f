@@ -5,6 +5,7 @@ import type { Clock } from '../clock/clock.ts';
 import type { KeyRect } from './keyboard.ts';
 import { keyLayout } from './keyboard.ts';
 import { drawFrame } from './render.ts';
+import { Sparks } from './sparks.ts';
 import { longestNote } from './visible.ts';
 
 interface Props {
@@ -27,6 +28,8 @@ export function NoteCanvas({ notes, clock, offset, showNames }: Props) {
     let width = 0;
     let height = 0;
     let keys: KeyRect[] = [];
+    const sparks = matchMedia('(prefers-reduced-motion: reduce)').matches ? undefined : new Sparks();
+    let last = clock.now();
 
     const resize = () => {
       const scale = window.devicePixelRatio;
@@ -42,7 +45,11 @@ export function NoteCanvas({ notes, clock, offset, showNames }: Props) {
     resize();
 
     let raf = requestAnimationFrame(function draw() {
-      drawFrame(ctx, { width, height, keys, notes, hands, maxDuration, now: clock.now(), offset, showNames });
+      const now = clock.now();
+      // paused or seeking back gives 0; a long jump forward is capped so it is not one burst
+      const dt = Math.min(0.05, Math.max(0, now - last));
+      last = now;
+      drawFrame(ctx, { width, height, keys, notes, hands, maxDuration, now, offset, showNames, sparks, dt });
       raf = requestAnimationFrame(draw);
     });
     return () => {

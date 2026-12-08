@@ -3,12 +3,17 @@ import type { Hand } from '../shared/hands.ts';
 import type { Note } from '../shared/types.ts';
 import { HAND_COLOR } from './handColors.ts';
 import type { KeyRect } from './keyboard.ts';
+import type { Sparks } from './sparks.ts';
 import { FIRST_PITCH, WHITE_KEY_COUNT, isBlackKey, onKeyboard } from './keyboard.ts';
 import { visibleRange } from './visible.ts';
 
 /** Seconds of song visible above the keyboard. */
 const LOOKAHEAD = 3;
 const BLACK_KEY_HEIGHT = 0.62;
+/** shadow blur (px) around a falling note and around one at the keyboard */
+const GLOW = { falling: 6, sounding: 16 };
+/** height (px) of the light rising from a lit key */
+const FLARE_HEIGHT = 48;
 
 const COLOR = {
   background: '#0d0e12',
@@ -67,10 +72,14 @@ export interface Frame {
   offset: number;
   /** write each falling note's name on it */
   showNames: boolean;
+  /** thrown up by sounding notes; absent when motion is reduced */
+  sparks?: Sparks;
+  /** song seconds since the previous frame, 0 while paused */
+  dt?: number;
 }
 
 export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
-  const { width, height, keys, notes, hands, now, offset, showNames } = frame;
+  const { width, height, keys, notes, hands, now, offset, showNames, sparks, dt = 0 } = frame;
   const keyboardHeight = Math.min(150, Math.max(64, height * 0.2));
   const fallHeight = height - keyboardHeight;
   const pxPerSecond = fallHeight / LOOKAHEAD;
@@ -132,9 +141,13 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
 
       if (black) ctx.fillStyle = sounding ? color.blackSounding : color.blackNote;
       else ctx.fillStyle = sounding ? color.sounding : color.note;
+      ctx.shadowColor = color.note;
+      ctx.shadowBlur = sounding ? GLOW.sounding : GLOW.falling;
       ctx.beginPath();
       ctx.roundRect(x, bottom - h, w, h, Math.min(4, w / 3));
       ctx.fill();
+      ctx.shadowBlur = 0;
+      if (sounding) sparks?.emit(x, fallHeight, w, color.sounding, dt);
 
       const mode = black ? noteLabels.black : noteLabels.white;
       const label = pitchClassName(pitch);
@@ -145,6 +158,24 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
       }
     }
   }
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < keys.length; i++) {
+    const hand = lit[i];
+    if (!hand) continue;
+    const flare = ctx.createLinearGradient(0, fallHeight, 0, fallHeight - FLARE_HEIGHT);
+    flare.addColorStop(0, HAND_COLOR[hand].note);
+    flare.addColorStop(1, 'transparent');
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = flare;
+    ctx.fillRect(keys[i].x, fallHeight - FLARE_HEIGHT, keys[i].w, FLARE_HEIGHT);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  if (sparks) {
+    sparks.step(dt);
+    sparks.draw(ctx);
+  }
   ctx.restore();
 
   for (const black of [false, true]) {
@@ -153,8 +184,14 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
       const key = keys[i];
       if (key.black !== black) continue;
       const hand = lit[i];
-      if (black) ctx.fillStyle = hand ? HAND_COLOR[hand].blackSounding : COLOR.blackKey;
-      else ctx.fillStyle = hand ? HAND_COLOR[hand].note : COLOR.whiteKey;
+      if (hand) {
+        // lit from above: the sounding tint where the note lands, the key's own shade below
+        const color = HAND_COLOR[hand];
+        const fill = ctx.createLinearGradient(0, fallHeight, 0, fallHeight + keyHeight);
+        fill.addColorStop(0, color.sounding);
+        fill.addColorStop(1, black ? color.blackSounding : color.note);
+        ctx.fillStyle = fill;
+      } else ctx.fillStyle = black ? COLOR.blackKey : COLOR.whiteKey;
       // half-pixel gap on each side separates neighbouring white keys
       const gap = black ? 0 : 0.5;
       ctx.beginPath();
