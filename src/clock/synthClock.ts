@@ -4,27 +4,13 @@ import { onKeyboard } from '../player/keyboard.ts';
 import { firstNoteAtOrAfter } from '../player/visible.ts';
 import type { Clock, Loop } from './clock.ts';
 import { positionAfter } from './clock.ts';
+import type { Piano, SampleState } from './piano.ts';
+import { createPiano } from './piano.ts';
 import { soundingDurations } from './sustain.ts';
-
-/** Salamander Grand Piano (CC-BY 3.0): every third semitone from A0 to C8. */
-const SAMPLE_BASE_URL = 'https://tonejs.github.io/audio/salamander/';
-const SAMPLE_URLS: Record<string, string> = { A0: 'A0.mp3', C8: 'C8.mp3' };
-for (let octave = 1; octave <= 7; octave++) {
-  SAMPLE_URLS[`C${octave}`] = `C${octave}.mp3`;
-  SAMPLE_URLS[`D#${octave}`] = `Ds${octave}.mp3`;
-  SAMPLE_URLS[`F#${octave}`] = `Fs${octave}.mp3`;
-  SAMPLE_URLS[`A${octave}`] = `A${octave}.mp3`;
-}
 
 const TICK_MS = 25;
 /** Real seconds of notes handed to the audio thread ahead of the playhead. */
 const SCHEDULE_AHEAD = 0.2;
-/** Seconds a string takes to fade once its damper falls. */
-const RELEASE = 0.8;
-/** A room around the piano: a short tail, mixed low. */
-const REVERB = { decay: 2.4, wet: 0.2 };
-
-export type SampleState = 'loading' | 'ready' | 'error';
 
 /** The transcribed notes played on a sampled piano, shifted by `offset` semitones. */
 export class SynthClock implements Clock {
@@ -33,8 +19,7 @@ export class SynthClock implements Clock {
   private readonly sounding: number[];
   private readonly duration: number;
   private readonly onChange: () => void;
-  private readonly reverb: Tone.Reverb;
-  private readonly sampler: Tone.Sampler;
+  private readonly piano: Piano;
   private samples: SampleState = 'loading';
   private offset = 0;
   private speed = 1;
@@ -56,16 +41,7 @@ export class SynthClock implements Clock {
     this.sounding = soundingDurations(song.notes, song.pedals);
     this.duration = song.duration;
     this.onChange = onChange;
-    this.reverb = new Tone.Reverb(REVERB).toDestination();
-    const failed = () => this.samplesSettled('error');
-    this.sampler = new Tone.Sampler({
-      urls: SAMPLE_URLS,
-      baseUrl: SAMPLE_BASE_URL,
-      release: RELEASE,
-      // the reverb is silent until its impulse response has been generated
-      onload: () => void this.reverb.ready.then(() => this.samplesSettled('ready'), failed),
-      onerror: failed,
-    }).connect(this.reverb);
+    this.piano = createPiano((state) => this.samplesSettled(state));
   }
 
   private samplesSettled(state: SampleState) {
@@ -135,8 +111,7 @@ export class SynthClock implements Clock {
     this.disposed = true;
     this.playing = false;
     this.halt();
-    this.sampler.dispose();
-    this.reverb.dispose();
+    this.piano.dispose();
   }
 
   private start() {
@@ -148,7 +123,7 @@ export class SynthClock implements Clock {
   private halt() {
     window.clearInterval(this.timer);
     this.timer = undefined;
-    this.sampler.releaseAll();
+    this.piano.sampler.releaseAll();
   }
 
   /** Restarts timing and scheduling from `position`, silencing what was queued. */
@@ -156,7 +131,7 @@ export class SynthClock implements Clock {
     this.position = position;
     this.anchorTime = Tone.immediate();
     this.cursor = firstNoteAtOrAfter(this.notes, position);
-    if (this.running) this.sampler.releaseAll();
+    if (this.running) this.piano.sampler.releaseAll();
   }
 
   private tick = () => {
@@ -181,7 +156,7 @@ export class SynthClock implements Clock {
       const pitch = note.p + this.offset;
       if (!onKeyboard(pitch)) continue;
       const when = this.anchorTime + (note.t - this.position) / this.speed;
-      this.sampler.triggerAttackRelease(
+      this.piano.sampler.triggerAttackRelease(
         Tone.mtof(pitch as Tone.Unit.MidiNote),
         this.sounding[index] / this.speed,
         Math.max(when, Tone.immediate()),

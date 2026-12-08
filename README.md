@@ -8,12 +8,13 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 | `/song/<id>` | **Falling notes** over an 88-key keyboard: speed, seek, loop A/B, transpose with a sampled piano, note names, MIDI export. |
 | `/song/<id>/sheet` | **Sheet music**: the song as a two-staff piano score, drawn with Verovio. The notes sounding now are highlighted and kept in view; tap a note to jump there. Speed, seek, PDF download (A4, 300 dpi), and Remake score under More. The score takes about half a minute to make the first time. |
 | `/transpose` | **Transpose a sheet**: upload a sheet, change its key, download a PDF or MEI. Nothing is stored and there is no audio. |
+| `/play` | **Play**: a USB MIDI keyboard, live. Each key lights on the keyboard and its note rises while held. |
 
 `?t=<seconds>` on a song address opens it at that position.
 
 ## Navigation
 
-- Outside a song, the main menu: **Tonika | Songs | Transpose a sheet**.
+- Outside a song, the main menu: **Tonika | Songs | Sheets | Transpose a sheet | Play**.
 - Inside a song, a song header replaces it: back to Songs, the title, and the
   tabs **Falling notes | Sheet music**. Switching tabs keeps the playback
   position (the link carries it as `?t=<seconds>`). The playback controls are
@@ -37,13 +38,33 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 - The preview redraws in the new key. Download PDF (A4) or MEI (MuseScore 4.2+
   opens it; Verovio cannot write MusicXML). New sheet starts over.
 
+## Play
+
+- Plays a USB MIDI keyboard live. Every MIDI input is used, including ones
+  plugged in later.
+- Each key lights on the 88-key keyboard and leaves a bar that grows upward
+  while held, then floats away. Notes below middle C are blue, the rest amber.
+  Held note names show large at the top.
+- Sound is the same sampled piano as the player, with velocity and the sustain
+  pedal (CC64).
+- Octave buttons in the bar: **−8** (8vb) plays every key an octave lower,
+  **+8** (8va) an octave higher. Only one is on; clicking the lit one turns it
+  off. A key held when the shift changes still stops the note it started. Notes
+  pushed past A0–C8 are ignored.
+- Needs Web MIDI: Chrome or Edge, on localhost or HTTPS (Safari has none).
+  Browsers start sound only after a click or key press on the page, so a
+  **Turn on sound** button shows until then.
+- Code: `src/play/`. `Playground.tsx` is the page, `midi.ts` reads MIDI messages
+  and inputs, `liveNotes.ts` keeps the notes played, `dampers.ts` the sustain
+  pedal, `octaveShift.ts` the −8/+8 shift.
+
 ## Layout of `src/`
 
 | Folder | Holds |
 |---|---|
-| `library/`, `player/`, `sheet/`, `transpose/` | one folder per page |
+| `library/`, `play/`, `player/`, `sheet/`, `transpose/` | one folder per page |
 | `api/` | every backend call; `base.ts` builds each address from `API_URL` |
-| `clock/` | playback: the recording, the sampled piano, the loop |
+| `clock/` | playback: the recording, the loop; `piano.ts` is the sampled piano, shared by the player and Play |
 | `shared/` | note and song types, key logic, MIDI export; `types.ts` and `key.ts` are copies of the backend's `shared/`, so change both together |
 | `src/` itself | `App.tsx`, `router.ts`, `routes.ts`, and what several pages use: `AppNav`, `SongHeader`, `Menu`, `SeekBar`, `format.ts`, `styles.css` |
 

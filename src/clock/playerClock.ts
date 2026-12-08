@@ -1,7 +1,7 @@
 import type { NotesFile } from '../shared/types.ts';
 import { AudioClock } from './audioClock.ts';
 import type { Clock, Loop } from './clock.ts';
-import type { SampleState } from './synthClock.ts';
+import type { SampleState } from './piano.ts';
 import { SynthClock } from './synthClock.ts';
 
 /**

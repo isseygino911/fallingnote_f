@@ -622,6 +622,29 @@ input[type='range']::-moz-range-thumb {
   min-height: 0;
 }
 
+.midi-status {
+  flex: 1;
+  padding: 4px;
+  font-size: 13px;
+}
+
+.midi-status.off {
+  color: var(--muted);
+}
+
+/* the notes held down, over the top of the playground */
+.held {
+  position: absolute;
+  top: 16px;
+  right: 0;
+  left: 0;
+  color: var(--ivory);
+  font: 32px var(--display);
+  text-align: center;
+  white-space: pre;
+  pointer-events: none;
+}
+
 .stage canvas {
   position: absolute;
   inset: 0;

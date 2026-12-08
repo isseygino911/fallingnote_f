@@ -1,10 +1,11 @@
 export const LIBRARY_PATH = '/';
 export const SHEETS_PATH = '/sheets';
 export const TRANSPOSE_PATH = '/transpose';
+export const PLAY_PATH = '/play';
 
 export const NO_SONG = 'Open a song from Songs and choose Sheet music.';
 
-export type Page = 'library' | 'song' | 'sheet' | 'sheets' | 'upload' | 'transpose';
+export type Page = 'library' | 'song' | 'sheet' | 'sheets' | 'upload' | 'transpose' | 'play';
 
 /** A song path: the encoded id, `/sheet` for its sheet music, then an optional query. */
 const SONG_PATH = /^\/song\/([^/?]+)(\/sheet)?(?:\?.*)?$/;
@@ -49,6 +50,7 @@ export const uploadIdFromPath = (pathname: string) => idFromPath(UPLOAD_PATH, pa
 /** The page a path shows; any path that names nothing else is the library. */
 export function pageFromPath(pathname: string): Page {
   if (pathname === TRANSPOSE_PATH) return 'transpose';
+  if (pathname === PLAY_PATH) return 'play';
   if (pathname === SHEETS_PATH) return 'sheets';
   if (uploadIdFromPath(pathname) !== null) return 'upload';
   if (songIdFromPath(pathname) === null) return 'library';

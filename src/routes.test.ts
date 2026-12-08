@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  PLAY_PATH,
   SHEETS_PATH,
   pageFromPath,
   sheetPath,
@@ -84,6 +85,11 @@ describe('pageFromPath', () => {
   it('is the sheet list for /sheets', () => {
     expect(pageFromPath('/sheets')).toBe('sheets');
     expect(pageFromPath(SHEETS_PATH)).toBe('sheets');
+  });
+
+  it('is the piano playground for /play', () => {
+    expect(PLAY_PATH).toBe('/play');
+    expect(pageFromPath('/play')).toBe('play');
   });
 
   it('is the upload page for the path of a saved upload', () => {
