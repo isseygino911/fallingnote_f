@@ -1648,6 +1648,454 @@ describe('Looper', () => {
     });
   });
 
+  describe('moveSection', () => {
+    /** Three bars, one note in each: 60, 61 and 62. */
+    const THREE = layerOf('Three', 3, [note(0, 60), note(BAR, 61), note(2 * BAR, 62)]);
+
+    function looperWith(layer: SavedLayer, extra: Partial<SavedLoops> = {}) {
+      const looper = restoredLooper([layer], extra);
+      return { looper, id: looper.layers[0].id };
+    }
+
+    it('moves a middle bar right: the source goes silent, the destination is overwritten, the clip stays as long', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 1, to: 2 }, 2);
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(3);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [2 * BAR, 61],
+      ]);
+      expect(looper.songEnd).toBe(3);
+    });
+
+    it('moves the last bar earlier: the clip shrinks, and the song with it', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 2, to: 3 }, 0);
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(2);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 62],
+        [BAR, 61],
+      ]);
+      expect(looper.songEnd).toBe(2);
+    });
+
+    it('moves the first bar later: the clip starts a bar on and the notes shift back', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 0, to: 1 }, 1);
+      const [layer] = looper.layers;
+      expect(layer).toMatchObject({ from: BAR, bars: 2 });
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(3);
+    });
+
+    it('moves past the end: the clip and the song grow', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 1, to: 2 }, 4);
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(5);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [2 * BAR, 62],
+        [4 * BAR, 61],
+      ]);
+      expect(looper.songEnd).toBe(5);
+    });
+
+    it('grows a trim to take in a section landing past it', () => {
+      const { looper, id } = looperWith({ ...THREE, end: 2 });
+      looper.moveSection(id, { from: 1, to: 2 }, 4);
+      expect(looper.layers[0]).toMatchObject({ bars: 5, end: 5 });
+    });
+
+    it('dropped before the start of a clip: it grows at the front and the notes shift along', () => {
+      const { looper, id } = looperWith({ ...THREE, from: 3 * BAR });
+      looper.moveSection(id, { from: 3, to: 4 }, 1);
+      const [layer] = looper.layers;
+      expect(layer).toMatchObject({ from: BAR, bars: 5 });
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [3 * BAR, 61],
+        [4 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(6);
+    });
+
+    it('copies instead of moving: the source notes stay', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 0, to: 1 }, 2, true);
+      expect(looper.layers[0].bars).toBe(3);
+      expect(sortedNotes(looper.layers[0])).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [2 * BAR, 60],
+      ]);
+    });
+
+    it('moves a section over itself: a 2-bar span from bar 1 to bar 2', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 1, to: 3 }, 2);
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(4);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [2 * BAR, 61],
+        [3 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(4);
+    });
+
+    it('skips cut bars: it moves the layer bars the timeline plays', () => {
+      const four = layerOf('Four', 4, [note(0, 60), note(BAR, 61), note(2 * BAR, 62), note(3 * BAR, 63)]);
+      const { looper, id } = looperWith(four, { cuts: [1] });
+      // timeline bars 0, 1, 2 play source bars 0, 2, 3: bar 1 moves onto source bar 3
+      looper.moveSection(id, { from: 1, to: 2 }, 2);
+      expect(looper.layers[0].bars).toBe(4);
+      expect(sortedNotes(looper.layers[0])).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [3 * BAR, 62],
+      ]);
+    });
+
+    it('is heard from the very next step', () => {
+      const looper = playingLooper([THREE]);
+      looper.moveSection(looper.layers[0].id, { from: 1, to: 2 }, 2);
+      expect(songPitches(3)).toEqual([[60], [], [61]]);
+    });
+
+    it('reports the change once', () => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(id, { from: 1, to: 2 }, 2);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('can be reverted: from, bars, notes and end come back', () => {
+      const { looper, id } = looperWith({ ...THREE, end: 2 });
+      const before = { from: 0, bars: 3, end: 2, notes: structuredClone(looper.layers[0].notes) };
+      looper.moveSection(id, { from: 0, to: 1 }, 1);
+      expect(looper.layers[0].from).toBe(BAR);
+      expect(looper.canRevert).toBe(true);
+      looper.revert();
+      expect(looper.layers[0]).toMatchObject(before);
+      expect(looper.canRevert).toBe(false);
+    });
+
+    it.each([
+      ['an unknown layer', 99, { from: 1, to: 2 }, 2],
+      ['an empty section', null, { from: 1, to: 1 }, 2],
+      ['a backwards section', null, { from: 2, to: 1 }, 0],
+      ['a target before the timeline', null, { from: 1, to: 2 }, -1],
+      ['a target where the section already is', null, { from: 1, to: 2 }, 1],
+    ])('does nothing for %s', (_name, layerId, span, to) => {
+      const { looper, id } = looperWith(THREE);
+      looper.moveSection(layerId ?? id, span, to);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(looper.canRevert).toBe(false);
+      expect(looper.layers[0].notes).toEqual(THREE.notes);
+    });
+  });
+
+  describe('insertBars', () => {
+    /** Three bars, one note in each: 60, 61 and 62. */
+    const THREE = layerOf('Three', 3, [note(0, 60), note(BAR, 61), note(2 * BAR, 62)]);
+    /** Four bars; the notes are in the first three. */
+    const FOUR = layerOf('Four', 4, [note(0, 60), note(BAR, 61), note(2 * BAR, 62)]);
+
+    function looperWith(layers: SavedLayer[], extra: Partial<SavedLoops> = {}) {
+      const looper = restoredLooper(layers, extra);
+      return { looper, id: looper.layers[0].id };
+    }
+
+    it('puts an empty bar after a middle bar: the later notes come a bar later and the clip grows', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.insertBars(id, { from: 1, to: 2 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(4);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [3 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(4);
+    });
+
+    it('puts as many empty bars as the span has', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.insertBars(id, { from: 0, to: 2 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(5);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [4 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(5);
+    });
+
+    it('at the clip end adds empty bars at the end and moves no notes', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.insertBars(id, { from: 2, to: 3 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(4);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [2 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(4);
+    });
+
+    it('counts bars from where the clip starts', () => {
+      const { looper, id } = looperWith([{ ...THREE, from: 2 * BAR }]);
+      // the clip plays timeline bars 2, 3 and 4: the gap goes after bar 3
+      looper.insertBars(id, { from: 3, to: 4 });
+      const [layer] = looper.layers;
+      expect(layer).toMatchObject({ from: 2 * BAR, bars: 4 });
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 61],
+        [3 * BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(6);
+    });
+
+    it('moves a trim that lies past the gap along with the bars before it', () => {
+      const { looper, id } = looperWith([{ ...THREE, end: 2 }]);
+      looper.insertBars(id, { from: 0, to: 1 });
+      const [layer] = looper.layers;
+      expect(layer.end).toBe(3);
+      expect(sortedNotes(layer).slice(0, 2)).toEqual([
+        [0, 60],
+        [2 * BAR, 61],
+      ]);
+      expect(looper.songEnd).toBe(3);
+    });
+
+    it('takes the gap into a trim that sits right at it', () => {
+      const { looper, id } = looperWith([{ ...THREE, end: 2 }]);
+      looper.insertBars(id, { from: 1, to: 2 });
+      expect(looper.layers[0].end).toBe(3);
+      expect(looper.songEnd).toBe(3);
+    });
+
+    it('moves later notes the same way with no bars cut', () => {
+      const { looper, id } = looperWith([FOUR]);
+      looper.insertBars(id, { from: 0, to: 1 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(5);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [2 * BAR, 61],
+        [3 * BAR, 62],
+      ]);
+    });
+
+    it('skips a cut bar after the gap: the later notes are heard as many bars later', () => {
+      const { looper, id } = looperWith([FOUR], { cuts: [3] });
+      looper.insertBars(id, { from: 0, to: 1 });
+      const [layer] = looper.layers;
+      // timeline bar 2 is source bar 2; one bar later it is timeline bar 3, source bar 4
+      expect(layer.bars).toBe(5);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [2 * BAR, 61],
+        [4 * BAR, 62],
+      ]);
+    });
+
+    it('leaves the other layers alone', () => {
+      const other = layerOf('Other', 2, [note(0, 70), note(BAR, 71)]);
+      const { looper, id } = looperWith([THREE, other]);
+      looper.insertBars(id, { from: 1, to: 2 });
+      expect(looper.layers[1].bars).toBe(2);
+      expect(sortedNotes(looper.layers[1])).toEqual([
+        [0, 70],
+        [BAR, 71],
+      ]);
+    });
+
+    it('is heard from the very next step: a silent bar, then the later notes', () => {
+      const looper = playingLooper([THREE]);
+      looper.insertBars(looper.layers[0].id, { from: 1, to: 2 });
+      expect(songPitches(4)).toEqual([[60], [61], [], [62]]);
+    });
+
+    it('reports the change once', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.insertBars(id, { from: 1, to: 2 });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('can be reverted: the bars, notes and end come back', () => {
+      const { looper, id } = looperWith([{ ...THREE, end: 3 }]);
+      const before = { bars: 3, end: 3, notes: structuredClone(looper.layers[0].notes) };
+      looper.insertBars(id, { from: 0, to: 1 });
+      expect(looper.layers[0].bars).toBe(4);
+      expect(looper.canRevert).toBe(true);
+      looper.revert();
+      expect(looper.layers[0]).toMatchObject(before);
+      expect(looper.canRevert).toBe(false);
+    });
+
+    it.each([
+      ['an unknown layer', 99, { from: 1, to: 2 }],
+      ['an empty span', null, { from: 1, to: 1 }],
+      ['a backwards span', null, { from: 2, to: 1 }],
+    ])('does nothing for %s', (_name, layerId, span) => {
+      const { looper, id } = looperWith([THREE]);
+      looper.insertBars(layerId ?? id, span);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(looper.canRevert).toBe(false);
+      expect(looper.layers[0].notes).toEqual(THREE.notes);
+      expect(looper.layers[0].bars).toBe(3);
+    });
+  });
+
+  describe('removeBars', () => {
+    /** Three bars, one note in each: 60, 61 and 62. */
+    const THREE = layerOf('Three', 3, [note(0, 60), note(BAR, 61), note(2 * BAR, 62)]);
+    /** Four bars, one note in each: 60 to 63. */
+    const FOUR = layerOf('Four', 4, [note(0, 60), note(BAR, 61), note(2 * BAR, 62), note(3 * BAR, 63)]);
+
+    function looperWith(layers: SavedLayer[], extra: Partial<SavedLoops> = {}) {
+      const looper = restoredLooper(layers, extra);
+      return { looper, id: looper.layers[0].id };
+    }
+
+    it('takes a middle bar out: the later notes come a bar sooner and the clip shrinks', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.removeBars(id, { from: 1, to: 2 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(2);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(2);
+    });
+
+    it('takes out as many bars as the span has', () => {
+      const { looper, id } = looperWith([FOUR]);
+      looper.removeBars(id, { from: 1, to: 3 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(2);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 63],
+      ]);
+      expect(looper.songEnd).toBe(2);
+    });
+
+    it('takes out the last bar: the clip ends before it', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.removeBars(id, { from: 2, to: 3 });
+      const [layer] = looper.layers;
+      expect(layer.bars).toBe(2);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 61],
+      ]);
+      expect(looper.songEnd).toBe(2);
+    });
+
+    it('leaves one empty bar when the whole clip is taken out', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.removeBars(id, { from: 0, to: 3 });
+      expect(looper.layers[0].bars).toBe(1);
+      expect(looper.layers[0].notes).toEqual([]);
+    });
+
+    it('counts bars from where the clip starts', () => {
+      const { looper, id } = looperWith([{ ...THREE, from: 2 * BAR }]);
+      // the clip plays timeline bars 2, 3 and 4: bar 3 goes
+      looper.removeBars(id, { from: 3, to: 4 });
+      const [layer] = looper.layers;
+      expect(layer).toMatchObject({ from: 2 * BAR, bars: 2 });
+      expect(sortedNotes(layer)).toEqual([
+        [0, 60],
+        [BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(4);
+    });
+
+    it('moves a trim that lies past the gap sooner along with the bars after it', () => {
+      const { looper, id } = looperWith([{ ...FOUR, end: 3 }]);
+      looper.removeBars(id, { from: 0, to: 1 });
+      const [layer] = looper.layers;
+      expect(layer).toMatchObject({ bars: 2, end: 2 });
+      expect(sortedNotes(layer).slice(0, 2)).toEqual([
+        [0, 61],
+        [BAR, 62],
+      ]);
+      expect(looper.songEnd).toBe(2);
+    });
+
+    it('skips cut bars after the gap: the later notes are heard as many bars sooner', () => {
+      const five = layerOf('Five', 5, [note(0, 60), note(BAR, 61), note(2 * BAR, 62), note(4 * BAR, 64)]);
+      const { looper, id } = looperWith([five], { cuts: [3] });
+      looper.removeBars(id, { from: 0, to: 2 });
+      const [layer] = looper.layers;
+      // timeline bars 0 and 1 are source bars 0 and 1; source bar 4 was timeline bar 3 and is now bar 1
+      expect(layer.bars).toBe(2);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 62],
+        [BAR, 64],
+      ]);
+    });
+
+    it('leaves the other layers alone', () => {
+      const other = layerOf('Other', 2, [note(0, 70), note(BAR, 71)]);
+      const { looper, id } = looperWith([THREE, other]);
+      looper.removeBars(id, { from: 1, to: 2 });
+      expect(looper.layers[1].bars).toBe(2);
+      expect(sortedNotes(looper.layers[1])).toEqual([
+        [0, 70],
+        [BAR, 71],
+      ]);
+    });
+
+    it('is heard from the very next step: the bar is gone and the later notes follow at once', () => {
+      const looper = playingLooper([THREE]);
+      looper.removeBars(looper.layers[0].id, { from: 1, to: 2 });
+      expect(songPitches(2)).toEqual([[60], [62]]);
+    });
+
+    it('reports the change once', () => {
+      const { looper, id } = looperWith([THREE]);
+      looper.removeBars(id, { from: 1, to: 2 });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('can be reverted: the bars, notes and end come back', () => {
+      const { looper, id } = looperWith([{ ...THREE, end: 3 }]);
+      const before = { bars: 3, end: 3, notes: structuredClone(looper.layers[0].notes) };
+      looper.removeBars(id, { from: 1, to: 2 });
+      expect(looper.layers[0].bars).toBe(2);
+      expect(looper.canRevert).toBe(true);
+      looper.revert();
+      expect(looper.layers[0]).toMatchObject(before);
+      expect(looper.canRevert).toBe(false);
+    });
+
+    it.each([
+      ['an unknown layer', 99, { from: 1, to: 2 }],
+      ['an empty span', null, { from: 1, to: 1 }],
+      ['a backwards span', null, { from: 2, to: 1 }],
+    ])('does nothing for %s', (_name, layerId, span) => {
+      const { looper, id } = looperWith([THREE]);
+      looper.removeBars(layerId ?? id, span);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(looper.canRevert).toBe(false);
+      expect(looper.layers[0].notes).toEqual(THREE.notes);
+      expect(looper.layers[0].bars).toBe(3);
+    });
+  });
+
   describe('cuts', () => {
     const CUT = loopsOf([TWO_BARS], { cuts: [1, 3] });
 

@@ -375,6 +375,106 @@ export class Looper {
   }
 
   /**
+   * Moves a layer's timeline bars `span` to start at timeline bar `to`, over
+   * whatever the layer has there, leaving silence where they were; with `copy`
+   * they stay where they were too. The clip grows to take the section in, and
+   * sheds bars left silent at either end, never below one bar.
+   */
+  moveSection(id: number, span: Span, to: number, copy = false) {
+    const layer = this.layers.find((l) => l.id === id);
+    const size = span.to - span.from;
+    if (!layer || size < 1 || to < 0 || to === span.from) return;
+    this.remember();
+    const { barTicks } = this.meter;
+    const barOf = (note: LoopNote) => Math.floor(note.tick / barTicks);
+    const sources = Array.from({ length: size }, (_, i) => this.sourceBar(span.from + i));
+    const targets = Array.from({ length: size }, (_, i) => this.sourceBar(to + i));
+    const first = Math.min(layer.from / barTicks, targets[0]);
+    // the clip now starts at `first`: its notes move along by the bars it grew at the front
+    const grown = layer.from / barTicks - first;
+    const notes = layer.notes.map((note) => ({ ...note, tick: note.tick + grown * barTicks }));
+    const moved = sources.flatMap((source, i) =>
+      notes
+        .filter((note) => barOf(note) === source - first)
+        .map((note) => ({ ...note, tick: note.tick + (targets[i] - source) * barTicks })),
+    );
+    const landing = new Set(targets.map((bar) => bar - first));
+    const left = new Set(copy ? [] : sources.map((bar) => bar - first).filter((bar) => !landing.has(bar)));
+    let kept = [...notes.filter((note) => !landing.has(barOf(note)) && !left.has(barOf(note))), ...moved];
+    let start = first;
+    let bars = Math.max(layer.bars + grown, targets[size - 1] - first + 1);
+    // bars the section left at either end go, rather than lingering silent
+    while (bars > 1 && left.has(bars - 1)) bars--;
+    let lead = 0;
+    while (lead < bars - 1 && left.has(lead)) lead++;
+    if (lead) {
+      start += lead;
+      bars -= lead;
+      kept = kept.map((note) => ({ ...note, tick: note.tick - lead * barTicks }));
+    }
+    layer.from = start * barTicks;
+    layer.bars = bars;
+    layer.notes = kept.filter((note) => note.tick >= 0 && note.tick < bars * barTicks).sort((a, b) => a.tick - b.tick);
+    if (layer.end !== null) layer.end = Math.max(layer.end, targets[size - 1] + 1);
+    this.onChange();
+  }
+
+  /**
+   * Puts as many empty bars as `span` has right after it, on this layer only:
+   * the layer's later bars come that many bars later, and the clip grows by them.
+   */
+  insertBars(id: number, span: Span) {
+    const layer = this.layers.find((l) => l.id === id);
+    const size = span.to - span.from;
+    if (!layer || size < 1) return;
+    this.remember();
+    const { barTicks } = this.meter;
+    const first = layer.from / barTicks;
+    const after = this.sourceBar(span.to - 1) + 1;
+    // a source bar from the gap on, heard that many timeline bars later; cut bars just move along
+    const later = (source: number) =>
+      this.cuts.includes(source) ? source + size : this.sourceBar(this.timelineBar(source) + size);
+    const end = this.clipEnd(layer);
+    layer.notes = layer.notes.map((note) => {
+      const bar = first + Math.floor(note.tick / barTicks);
+      return bar < after ? note : { ...note, tick: note.tick + (later(bar) - bar) * barTicks };
+    });
+    if (end > after) layer.bars = later(end - 1) + 1 - first;
+    else layer.bars = Math.max(layer.bars, later(after) - first);
+    // a trim past the gap moves with the bars before it; one right at the gap takes the gap in
+    if (layer.end !== null && layer.end >= after) layer.end = layer.end > after ? later(layer.end - 1) + 1 : later(after);
+    this.onChange();
+  }
+
+  /**
+   * Takes timeline bars `span` out of this layer only: their notes go, and the
+   * layer's later bars come that many bars sooner, so the clip shrinks by them,
+   * never below one bar.
+   */
+  removeBars(id: number, span: Span) {
+    const layer = this.layers.find((l) => l.id === id);
+    const size = span.to - span.from;
+    if (!layer || size < 1) return;
+    this.remember();
+    const { barTicks } = this.meter;
+    const first = layer.from / barTicks;
+    const gone = new Set(Array.from({ length: size }, (_, i) => this.sourceBar(span.from + i)));
+    const after = this.sourceBar(span.to - 1) + 1;
+    // a source bar past the gap, heard that many timeline bars sooner; cut bars just move along
+    const sooner = (source: number) =>
+      this.cuts.includes(source) ? source - size : this.sourceBar(this.timelineBar(source) - size);
+    const end = this.clipEnd(layer);
+    layer.notes = layer.notes.flatMap((note) => {
+      const bar = first + Math.floor(note.tick / barTicks);
+      if (gone.has(bar)) return [];
+      return bar < after ? [note] : [{ ...note, tick: note.tick + (sooner(bar) - bar) * barTicks }];
+    });
+    layer.bars = Math.max(1, (end > after ? sooner(end - 1) + 1 : this.sourceBar(span.from)) - first);
+    if (layer.end !== null) layer.end = layer.end > after ? sooner(layer.end - 1) + 1 : Math.min(layer.end, first + layer.bars);
+    this.onChange();
+  }
+
+  /**
    * Deletes a layer's notes in timeline bars `span`, leaving those bars silent so
    * the other layers keep time. A section reaching the clip's end shortens the
    * clip to end before it instead, never below one bar.
