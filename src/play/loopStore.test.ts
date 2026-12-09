@@ -18,6 +18,7 @@ const LAYER: SavedLayer = {
   octave: 1,
   volume: 0.5,
   pedal: true,
+  sound: 'violin',
   notes: [
     { tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 },
     { tick: 768, duration: 1, pitch: 3, drum: true, velocity: 1 },
@@ -32,6 +33,7 @@ const LOOPS: SavedLoops = {
   cuts: [1, 4],
   startBar: 2,
   region: { from: 1, to: 3 },
+  keyboardSound: 'strings',
   layers: [LAYER],
 };
 
@@ -91,6 +93,7 @@ describe('loopStore', () => {
       cuts: [],
       startBar: 0,
       region: null,
+      keyboardSound: 'piano',
       layers: [],
     });
   });
@@ -249,6 +252,59 @@ describe('loopStore', () => {
   it('rejects everything when only one of several layers is invalid', () => {
     saveLoops(storage, withLoops({ layers: [LAYER, { ...LAYER, bars: 0 }] }) as SavedLoops);
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
+  });
+
+  it.each(['piano', 'violin', 'strings', 'mellotron', 'bass'])(
+    'round-trips the sound %s, of a layer and of the keyboard',
+    (sound) => {
+      saveLoops(storage, withLoops({ keyboardSound: sound, layers: [{ ...LAYER, sound }] }) as SavedLoops);
+      expect(loadLoops(storage)).toMatchObject({ keyboardSound: sound, layers: [{ sound }] });
+    },
+  );
+
+  it('loads a layer saved without a sound as the piano, keeping the rest of what it saved', () => {
+    storage.setItem(KEY, JSON.stringify(withLayer({ sound: undefined })));
+    expect(loadLoops(storage)).toEqual(withLayer({ sound: 'piano' }));
+  });
+
+  it('loads loops saved without a keyboard sound as the piano, keeping the rest of what they saved', () => {
+    storage.setItem(KEY, JSON.stringify(without(LOOPS, 'keyboardSound')));
+    expect(loadLoops(storage)).toEqual(withLoops({ keyboardSound: 'piano' }));
+  });
+
+  it('loads a song saved without sounds as the piano', () => {
+    storage.setItem(
+      SONGS_KEY,
+      JSON.stringify([{ name: 'Old', loops: { ...without(LOOPS, 'keyboardSound'), layers: [without(LAYER, 'sound')] } }]),
+    );
+    const [song] = loadSongs(storage);
+    expect(song.loops.keyboardSound).toBe('piano');
+    expect(song.loops.layers[0].sound).toBe('piano');
+  });
+
+  it.each([
+    ['a layer sound that is not one of ours', withLayer({ sound: 'banjo' })],
+    ['a layer sound that is a number', withLayer({ sound: 4 })],
+    ['a layer sound that is null', withLayer({ sound: null })],
+    ['a layer sound with the wrong case', withLayer({ sound: 'Piano' })],
+    ['a keyboard sound that is not one of ours', withLoops({ keyboardSound: 'banjo' })],
+    ['a keyboard sound that is null', withLoops({ keyboardSound: null })],
+    ['a keyboard sound that is a number', withLoops({ keyboardSound: 0 })],
+  ])('loads empty loops for %s', (_name, saved) => {
+    storage.setItem(KEY, JSON.stringify(saved));
+    expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
+  });
+
+  it('leaves out a song with an unknown sound, keeping the others', () => {
+    storage.setItem(
+      SONGS_KEY,
+      JSON.stringify([
+        { name: 'Good', loops: LOOPS },
+        { name: 'Odd layer', loops: withLayer({ sound: 'banjo' }) },
+        { name: 'Odd keyboard', loops: withLoops({ keyboardSound: 'banjo' }) },
+      ]),
+    );
+    expect(loadSongs(storage)).toEqual([{ name: 'Good', loops: LOOPS }]);
   });
 
   describe('songs', () => {

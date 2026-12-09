@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import * as Tone from 'tone';
 import { AppNav } from '../AppNav.tsx';
-import type { SampleState } from '../clock/piano.ts';
-import { createPiano } from '../clock/piano.ts';
+import { Instruments } from '../clock/instruments.ts';
+import type { Sound } from '../clock/sounds.ts';
 import { animateKeyboard } from '../player/animate.ts';
 import { drawFrame } from '../player/render.ts';
 import { longestNote } from '../player/visible.ts';
@@ -22,6 +22,7 @@ import type { Pedal } from './looper.ts';
 import { Looper } from './looper.ts';
 import { loadLoops, saveLoops } from './loopStore.ts';
 import { Songs } from './Songs.tsx';
+import { SoundSelect, soundStatus } from './SoundSelect.tsx';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
@@ -73,12 +74,6 @@ function midiStatus(status: MidiStatus): { ok: boolean; label: string; detail: s
   }
 }
 
-const SOUND_STATUS: Record<SampleState, string> = {
-  loading: 'Loading piano…',
-  ready: 'Piano',
-  error: 'Piano failed to load',
-};
-
 /** Draws the live notes rising from the keyboard, every frame. */
 function LiveCanvas({ notes }: { notes: LiveNotes }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -122,7 +117,8 @@ export function Playground() {
   const sheetModeRef = useRef<SheetMode>('write');
   const [octave, setOctave] = useState<Octave>(0);
   const [midi, setMidi] = useState<MidiStatus>({ kind: 'connecting' });
-  const [samples, setSamples] = useState<SampleState>('loading');
+  const [instruments, setInstruments] = useState<Instruments | null>(null);
+  const [, instrumentsChanged] = useReducer((n: number) => n + 1, 0);
   const [soundOn, setSoundOn] = useState(() => Tone.getContext().state === 'running');
   const [held, setHeld] = useState<number[]>([]);
   const [looper, setLooper] = useState<Looper | null>(null);
@@ -161,25 +157,26 @@ export function Playground() {
   }, [setup, drums]);
 
   useEffect(() => {
-    const piano = createPiano(setSamples);
+    const instruments = new Instruments(instrumentsChanged);
+    setInstruments(instruments);
     const drums = new Drums(drumsChanged);
     setDrums(drums);
     const flash = (pad: number) => setHits((counts) => counts.map((n, i) => (i === pad ? n + 1 : n)));
     /**
-     * Sounds a loop or sheet note at audio-clock `time` and shows it rising when it is heard,
-     * as long as its key is held; a pedal rings it on without drawing it longer.
+     * Sounds a loop or sheet note as `as` at audio-clock `time` and shows it rising when it is
+     * heard, as long as its key is held; a pedal rings it on without drawing it longer.
      */
-    const sound = (pitch: number, velocity: number, length: number, time: number, by: Player, pedal?: Pedal) => {
+    const sound = (as: Sound, pitch: number, velocity: number, length: number, time: number, by: Player, pedal?: Pedal) => {
       const draw = Tone.getDraw();
-      piano.play(pitch, velocity, pedal?.rings ?? length, time, pedal?.fade);
+      instruments.play(as, pitch, velocity, pedal?.rings ?? length, time, pedal?.fade);
       draw.schedule(() => notes.press(pitch, velocity, seconds(), by), time);
       draw.schedule(() => notes.release(pitch, seconds(), by), time + length);
     };
     // the looper changes on every beat; it is saved only when what is kept has changed
     let saved = '';
     const looper = new Looper(
-      (note, length, time, pedal) => {
-        if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop', pedal);
+      (note, as, length, time, pedal) => {
+        if (!note.drum) return sound(as, note.pitch, note.velocity, length, time, 'loop', pedal);
         drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
         Tone.getDraw().schedule(() => flash(note.pitch), time);
       },
@@ -198,8 +195,8 @@ export function Playground() {
     const player = new SheetPlayer(
       () => history.present,
       () => Tone.now(),
-      (pitch, length, time) => sound(pitch, SHEET_VELOCITY, length, time, 'sheet'),
-      () => piano.stopAll(),
+      (pitch, length, time) => sound('piano', pitch, SHEET_VELOCITY, length, time, 'sheet'),
+      () => instruments.stopAll(),
       sheetChanged,
     );
     setPlayer(player);
@@ -227,7 +224,7 @@ export function Playground() {
     const dampers = new Dampers();
     const stop = (pitch: number) => {
       looper.noteOff(pitch);
-      piano.lift(pitch);
+      instruments.lift(pitch);
     };
     const unlisten = listenToMidi((event, now) => {
       if (event.kind !== 'pedal') {
@@ -276,7 +273,7 @@ export function Playground() {
         }
         dampers.press(pitch);
         looper.noteOn(pitch, event.velocity);
-        piano.press(pitch, event.velocity);
+        instruments.press(looper.keyboardSound, pitch, event.velocity);
       } else if (event.kind === 'off') {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
@@ -303,7 +300,7 @@ export function Playground() {
       player.dispose();
       looper.dispose();
       drums.dispose();
-      piano.dispose();
+      instruments.dispose();
     };
   }, [notes, shift, history, take, changeSetup, arm]);
 
@@ -320,6 +317,8 @@ export function Playground() {
   }, [soundOn]);
 
   const keyboard = midiStatus(midi);
+  const keyboardSound = looper?.keyboardSound ?? 'piano';
+  const samples = instruments?.state(keyboardSound) ?? 'loading';
   const grid = gridSixteenths(looper?.quantize ?? 'Off');
   // drawn from the take only when it changes, not on every loop beat
   const pending = useMemo(() => take.sounding(seconds(), grid), [take, grid, sheetVersion]);
@@ -336,6 +335,14 @@ export function Playground() {
       <div className="bar toolbar">
         {looper && <LoopControls looper={looper} />}
         <div className="zone instrument" role="group" aria-label="Instrument">
+          {looper && instruments && (
+            <SoundSelect
+              value={keyboardSound}
+              label="Keyboard sound"
+              instruments={instruments}
+              onChange={(sound) => looper.setKeyboardSound(sound)}
+            />
+          )}
           <div className="group" role="group" aria-label="Octave">
             {([-1, 1] as const).map((step) => (
               <button
@@ -396,20 +403,21 @@ export function Playground() {
           <p
             className={keyboard.ok && samples !== 'error' ? 'status-pill' : 'status-pill off'}
             role="status"
-            title={soundOn ? `${keyboard.detail}\n${SOUND_STATUS[samples]}` : keyboard.detail}
+            title={soundOn ? `${keyboard.detail}\n${soundStatus(keyboardSound, samples)}` : keyboard.detail}
           >
             <span className="status-dot" aria-hidden="true" />
             <span className="status-label">{keyboard.label}</span>
-            {soundOn && samples !== 'ready' && <span>· {SOUND_STATUS[samples]}</span>}
+            {soundOn && samples !== 'ready' && <span>· {soundStatus(keyboardSound, samples)}</span>}
           </p>
         </div>
       </div>
-      {looper && <Songs looper={looper} />}
+      {looper && <Songs looper={looper} pads={setup.pads} />}
       {looper &&
+        instruments &&
         (tracksOpen ? (
-          <TrackView looper={looper} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
+          <TrackView looper={looper} instruments={instruments} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
         ) : (
-          <LoopLayers looper={looper} />
+          <LoopLayers looper={looper} instruments={instruments} />
         ))}
       {/* the drums open beside the keyboard, which narrows to make room */}
       <div className="play-area">

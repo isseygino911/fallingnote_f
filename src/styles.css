@@ -809,6 +809,7 @@ button.toggle[aria-pressed='true'] {
 }
 
 .songs > form,
+.songs > .downloads,
 .songs li {
   display: flex;
   gap: 4px;
@@ -900,7 +901,7 @@ button.toggle[aria-pressed='true'] {
 
 .tracks,
 .tracks-scrollbar {
-  --head: 320px;
+  --head: 410px;
 }
 
 .tracks {
@@ -926,6 +927,8 @@ button.toggle[aria-pressed='true'] {
 
 .tracks-scroll {
   overflow-x: auto;
+  /* scrolling past either end stays here rather than swiping the page back */
+  overscroll-behavior-x: none;
   overflow-y: hidden;
   height: 14px;
 }
@@ -960,6 +963,12 @@ button.toggle[aria-pressed='true'] {
 
 .tracks-body {
   position: relative;
+  /* a ⇧-click stretches the bar selection, not a text selection */
+  user-select: none;
+}
+
+.tracks-body input {
+  user-select: text;
 }
 
 /* the bar numbers stay in sight while the tracks scroll under them; a section menu still shows over them */
@@ -1001,6 +1010,32 @@ button.toggle[aria-pressed='true'] {
 .track-head button svg {
   width: 16px;
   height: 16px;
+}
+
+/* drag a track up or down by it */
+.track-head button.track-grip {
+  min-width: 14px;
+  padding: 0;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.track-head button.track-grip:active {
+  cursor: grabbing;
+}
+
+/* a track dragged by its grip follows the pointer over the others */
+.track.lifted {
+  position: relative;
+  z-index: 4;
+  background: var(--bg);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+}
+
+/* the tracks it passes slide out of its way */
+.track.making-room {
+  transition: transform 120ms ease;
 }
 
 /* the name over its length; the name gives way first */
@@ -1099,6 +1134,28 @@ input.layer-volume {
 .track-head input.layer-volume::-moz-range-thumb {
   width: 12px;
   height: 12px;
+}
+
+/* what the keyboard or a track plays as: greyed while its samples load, marked when they failed */
+select.sound-select {
+  flex: none;
+  max-width: 9em;
+}
+
+select.sound-select[data-state='loading'] {
+  color: var(--muted);
+}
+
+select.sound-select[data-state='error'] {
+  border-color: var(--danger);
+}
+
+.track-head select.sound-select {
+  max-width: 6.5em;
+  min-height: 26px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 /* − 8 + : the octave a layer plays in */

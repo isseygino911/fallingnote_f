@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import type { Instruments } from '../clock/instruments.ts';
 import type { Layer, Looper } from './looper.ts';
 import { MAX_BPM, MIN_BPM } from './looper.ts';
 import type { Quantize, TimeSignature } from './loops.ts';
 import { QUANTIZE, TIME_SIGNATURES } from './loops.ts';
+import { SoundSelect } from './SoundSelect.tsx';
 
 /** The tempo as a number field between − and +; what is typed applies on Enter or leaving the field. */
 function Tempo({ looper }: { looper: Looper }) {
@@ -108,14 +110,28 @@ export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer })
   );
 }
 
+/** What the layer's notes play as; none for a drum track, whose pads choose their own. */
+export function LayerSound({ looper, layer, instruments }: { looper: Looper; layer: Layer; instruments: Instruments }) {
+  if (layer.drums) return null;
+  return (
+    <SoundSelect
+      value={layer.sound}
+      label={`${layer.name} sound`}
+      instruments={instruments}
+      onChange={(sound) => looper.setSound(layer.id, sound)}
+    />
+  );
+}
+
 export const layerClass = (base: string, layer: Layer) =>
   [base, layer.playing && 'playing', layer.drums && 'drum-loop'].filter(Boolean).join(' ');
 
-function LayerChip({ looper, layer }: { looper: Looper; layer: Layer }) {
+function LayerChip({ looper, layer, instruments }: { looper: Looper; layer: Layer; instruments: Instruments }) {
   return (
     <li className={layerClass('layer', layer)}>
       <LayerPlay looper={looper} layer={layer} />
       <LayerName looper={looper} layer={layer} />
+      <LayerSound looper={looper} layer={layer} instruments={instruments} />
       <LayerVolume looper={looper} layer={layer} />
       <LayerDelete looper={looper} layer={layer} />
     </li>
@@ -201,12 +217,12 @@ export function LoopControls({ looper }: { looper: Looper }) {
 }
 
 /** The recorded layers, a row of chips below the toolbar once there is one. */
-export function LoopLayers({ looper }: { looper: Looper }) {
+export function LoopLayers({ looper, instruments }: { looper: Looper; instruments: Instruments }) {
   if (!looper.layers.length) return null;
   return (
     <ul className="layers" aria-label="Loop layers">
       {looper.layers.map((layer) => (
-        <LayerChip key={layer.id} looper={looper} layer={layer} />
+        <LayerChip key={layer.id} looper={looper} layer={layer} instruments={instruments} />
       ))}
     </ul>
   );

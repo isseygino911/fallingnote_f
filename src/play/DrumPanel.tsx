@@ -17,7 +17,7 @@ const STATE_LABEL: Record<SampleState, string> = {
 const soundValue = ({ kit, sound }: PadSound) => `${kit}|${sound}`;
 
 /** Typing into a field is not drumming. */
-const isTyping = (target: EventTarget | null) =>
+export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName));
 
 interface Props {

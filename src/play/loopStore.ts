@@ -1,3 +1,5 @@
+import type { Sound } from '../clock/sounds.ts';
+import { isSound } from '../clock/sounds.ts';
 import type { Span } from './looper.ts';
 import { MAX_BPM, MAX_OCTAVE, MIN_BPM } from './looper.ts';
 import type { LoopNote, Quantize, TimeSignature } from './loops.ts';
@@ -25,6 +27,8 @@ export interface SavedLayer {
   volume: number;
   /** the sustain pedal is down */
   pedal: boolean;
+  /** what its notes play as */
+  sound: Sound;
 }
 
 /** Saves before 2 lack it; from 2 on a clip plays once and repeats are saved as copies. */
@@ -41,6 +45,8 @@ export interface SavedLoops {
   /** the timeline bar Play starts from */
   startBar: number;
   region: Span | null;
+  /** what the keyboard plays as */
+  keyboardSound: Sound;
   layers: SavedLayer[];
 }
 
@@ -58,12 +64,13 @@ export const EMPTY_LOOPS: SavedLoops = {
   cuts: [],
   startBar: 0,
   region: null,
+  keyboardSound: 'piano',
   layers: [],
 };
 
 /** What loops saved before cuts and clips were kept lack. */
-const OLDER = { version: 1, cuts: [], startBar: 0, region: null };
-const OLDER_LAYER = { from: 0, end: null, octave: 0, volume: 1, pedal: false };
+const OLDER = { version: 1, cuts: [], startBar: 0, region: null, keyboardSound: 'piano' };
+const OLDER_LAYER = { from: 0, end: null, octave: 0, volume: 1, pedal: false, sound: 'piano' };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -101,7 +108,8 @@ const isLayer = (value: unknown): value is SavedLayer => {
     typeof layer.volume === 'number' &&
     layer.volume >= 0 &&
     layer.volume <= 1 &&
-    typeof layer.pedal === 'boolean'
+    typeof layer.pedal === 'boolean' &&
+    isSound(layer.sound)
   );
 };
 
@@ -119,6 +127,7 @@ const isLoops = (value: unknown): value is SavedLoops => {
     whole(loops.startBar, 0) &&
     (loops.region === null ||
       (isObject(loops.region) && whole(loops.region.from, 0) && whole(loops.region.to, loops.region.from + 1))) &&
+    isSound(loops.keyboardSound) &&
     Array.isArray(loops.layers) &&
     loops.layers.every(isLayer)
   );
