@@ -6,7 +6,8 @@
 export class Dampers {
   private readonly down = new Set<number>();
   private readonly ringing = new Set<number>();
-  private pedal = false;
+  /** the sustain pedal is down */
+  pedal = false;
 
   press(pitch: number) {
     this.down.add(pitch);

@@ -95,7 +95,7 @@ export interface SongNote {
 }
 
 /** Seconds a note fades over once the sustain pedal lifts: a long tail into the next bar. */
-export const PEDAL_FADE = 3;
+export const PEDAL_FADE = 4;
 
 /**
  * Loop layers on Tone's transport: a tempo grid with a metronome, recording

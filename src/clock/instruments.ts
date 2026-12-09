@@ -1,7 +1,9 @@
-import type { Smplr, SmplrOptions } from 'smplr';
+import type { SmplrOptions } from 'smplr';
 import { Mellotron, Scheduler, Smolken, Soundfont, SplendidGrandPiano } from 'smplr';
 import * as Tone from 'tone';
 import type { Sound } from './sounds.ts';
+import type { Sampled } from './steinway.ts';
+import { Steinway } from './steinway.ts';
 
 /** Seconds a piano string takes to fade once its damper falls. */
 const RELEASE = 0.8;
@@ -12,9 +14,10 @@ export type SampleState = 'loading' | 'ready' | 'error';
 
 type Options = Partial<SmplrOptions> & { destination: AudioNode };
 
-/** Each sound's samples, from smplr: the piano recorded at several strengths per key, the strings as named. */
-const LOADERS: Record<Sound, (context: BaseAudioContext, options: Options) => Smplr> = {
+/** Each sound's samples, from smplr: the pianos recorded at several strengths per key, the strings as named. */
+const LOADERS: Record<Sound, (context: BaseAudioContext, options: Options) => Sampled> = {
   piano: (context, options) => SplendidGrandPiano(context, { decayTime: RELEASE, ...options }),
+  steinway: Steinway,
   violin: (context, options) => Soundfont(context, { instrument: 'violin', ...options }),
   strings: (context, options) => Soundfont(context, { instrument: 'string_ensemble_1', ...options }),
   mellotron: (context, options) => Mellotron(context, { instrument: 'TRON 16VLNS', ...options }),
@@ -26,7 +29,7 @@ const LOADERS: Record<Sound, (context: BaseAudioContext, options: Options) => Sm
  * samples come recorded at very different levels. Measured as the loudest
  * 0.4 s of the same five notes at the same velocity, brought to about the Mellotron's.
  */
-const LEVELS: Record<Sound, number> = { piano: 0.8, violin: 4.5, strings: 1.2, mellotron: 1, bass: 1.25 };
+const LEVELS: Record<Sound, number> = { piano: 0.8, steinway: 1.9, violin: 4.5, strings: 1.2, mellotron: 1, bass: 1.25 };
 
 /**
  * smplr's options for Tone's context now. smplr holds back a note more than a
@@ -51,7 +54,7 @@ const midiVelocity = (velocity: number) => Math.round(velocity * 127);
  * still needs Tone.start() from a user gesture before anything is heard.
  */
 export class Instruments {
-  private readonly loaded = new Map<Sound, { smplr: Smplr; state: SampleState; ready: Promise<void> }>();
+  private readonly loaded = new Map<Sound, { smplr: Sampled; state: SampleState; ready: Promise<void> }>();
   /** the sound each key held live plays, to let go of the same one */
   private readonly held = new Map<number, Sound>();
   private readonly context = Tone.getContext().rawContext as BaseAudioContext;
@@ -87,16 +90,17 @@ export class Instruments {
       velocity: midiVelocity(velocity),
       time,
       duration: length,
-      ...(fade !== undefined && { ampRelease: fade }),
+      // a note that fades as the pedal lifts was struck with it down
+      ...(fade !== undefined && { ampRelease: fade, pedal: true }),
     });
   }
 
-  /** A key held down live, sounding as `sound` until `lift`. */
-  press(sound: Sound, pitch: number, velocity: number) {
+  /** A key held down live, sounding as `sound` until `lift`; `pedal` when the sustain pedal is down. */
+  press(sound: Sound, pitch: number, velocity: number, pedal = false) {
     const entry = this.instrument(sound);
     if (entry.state !== 'ready') return;
     this.held.set(pitch, sound);
-    entry.smplr.start({ note: pitch, velocity: midiVelocity(velocity), stopId: liveId(pitch) });
+    entry.smplr.start({ note: pitch, velocity: midiVelocity(velocity), stopId: liveId(pitch), pedal });
   }
 
   lift(pitch: number) {

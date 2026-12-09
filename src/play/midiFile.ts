@@ -3,7 +3,7 @@ import type { Layer, SongNote } from './looper.ts';
 import type { TimeSignature } from './loops.ts';
 
 /** The General MIDI program each sound is written as. */
-const PROGRAMS: Record<Sound, number> = { piano: 0, violin: 40, strings: 48, mellotron: 49, bass: 43 };
+const PROGRAMS: Record<Sound, number> = { piano: 0, steinway: 0, violin: 40, strings: 48, mellotron: 49, bass: 43 };
 
 /** The General MIDI drum each pad is written as, in pad order: kick, snare, closed hat, open hat, clap, low tom, high tom, crash. */
 const PAD_DRUMS = [36, 38, 42, 46, 39, 45, 50, 49];

@@ -46,7 +46,11 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   while held, then floats away. Notes below middle C are blue, the rest amber.
   Held note names show large at the top.
 - Sound is the same sampled piano as the player, with velocity and the sustain
-  pedal (CC64).
+  pedal (CC64). The **Keyboard** menu also has a **Steinway grand**: a
+  larger recording (57 MB of samples in `public/samples/steinway`, from the
+  CC0 Versilian Community Sample Library) with
+  its own samples for notes struck with the pedal down and for the damper
+  falling as a key comes up.
 - Octave buttons in the bar: **−8** (8vb) plays every key an octave lower,
   **+8** (8va) an octave higher. Only one is on; clicking the lit one turns it
   off. A key held when the shift changes still stops the note it started. Notes

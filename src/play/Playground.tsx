@@ -275,7 +275,7 @@ export function Playground() {
         }
         dampers.press(pitch);
         looper.noteOn(pitch, event.velocity);
-        instruments.press(looper.keyboardSound, pitch, event.velocity);
+        instruments.press(looper.keyboardSound, pitch, event.velocity, dampers.pedal);
       } else if (event.kind === 'off') {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
