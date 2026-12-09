@@ -2151,6 +2151,16 @@ input.layer-volume {
 }
 
 /* muted, or left out by a solo: the fader and the name go grey, M and S keep their light */
+/* the level of everything, set apart from the tracks */
+.strip.master {
+  --track: #c9ced8;
+  margin-left: 12px;
+}
+
+.strip.master .strip-name {
+  text-align: center;
+}
+
 .strip.silent :is(input.layer-volume, .strip-name) {
   filter: grayscale(0.8);
   opacity: 0.55;

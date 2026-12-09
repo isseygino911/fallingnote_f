@@ -37,12 +37,15 @@ const tone = vi.hoisted(() => {
     makeTransport,
     /** the tick being heard now, as `getTicksAtTime` answers */
     heardTick: 0,
+    destination: { volume: { value: 0 } },
   };
   return tone;
 });
 
 vi.mock('tone', () => ({
   getTransport: () => tone.transport,
+  getDestination: () => tone.destination,
+  gainToDb: (gain: number) => 20 * Math.log10(gain),
   getDraw: () => ({ schedule: (callback: () => void) => callback() }),
   immediate: () => 0,
   start: () => Promise.resolve(),
@@ -824,6 +827,32 @@ describe('Looper', () => {
       const { looper, id } = looperWithLayer();
       looper.deleteLayer(id);
       expect(looper.layers).toEqual([]);
+    });
+
+    it('brings a deleted layer back on Revert, in its place', () => {
+      const looper = playingLooper([TWO_BARS, { ...TWO_BARS, name: 'Second' }]);
+      const [first, second] = looper.layers;
+      looper.deleteLayer(first.id);
+      looper.revert();
+      expect(looper.layers).toEqual([first, second]);
+    });
+  });
+
+  describe('master', () => {
+    it('sets the level of the output in decibels, kept within 0–1', () => {
+      const looper = newLooper();
+      looper.setMaster(0.5);
+      expect(tone.destination.volume.value).toBeCloseTo(-6.02, 2);
+      looper.setMaster(2);
+      expect(looper.master).toBe(1);
+      expect(tone.destination.volume.value).toBeCloseTo(0);
+    });
+
+    it('leaves the output at full level when the looper goes', () => {
+      const looper = newLooper();
+      looper.setMaster(0.5);
+      looper.dispose();
+      expect(tone.destination.volume.value).toBe(0);
     });
   });
 

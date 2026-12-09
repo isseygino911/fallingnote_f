@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Instruments } from '../clock/instruments.ts';
+import { isTyping } from './DrumPanel.tsx';
 import type { Layer, Looper } from './looper.ts';
 import { MAX_BPM, MIN_BPM } from './looper.ts';
 import type { Quantize, TimeSignature } from './loops.ts';
@@ -122,9 +123,9 @@ export function LayerSolo({ looper, layer }: { looper: Looper; layer: Layer }) {
   );
 }
 
-/** How loud the layer plays, 0–100%. */
-export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer }) {
-  const percent = Math.round(layer.volume * 100);
+/** A level, 0–1, on a slider of 0–100%. */
+export function Fader({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
+  const percent = Math.round(value * 100);
   return (
     <input
       type="range"
@@ -133,12 +134,17 @@ export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer })
       max={100}
       step={5}
       value={percent}
-      aria-label={`${layer.name} volume`}
+      aria-label={label}
       title={`Volume ${percent}%`}
       style={{ '--played': `${percent}%` } as CSSProperties}
-      onChange={(e) => looper.setVolume(layer.id, Number(e.target.value) / 100)}
+      onChange={(e) => onChange(Number(e.target.value) / 100)}
     />
   );
+}
+
+/** How loud the layer plays. */
+export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer }) {
+  return <Fader value={layer.volume} label={`${layer.name} volume`} onChange={(volume) => looper.setVolume(layer.id, volume)} />;
 }
 
 /** What the layer's notes play as; none for a drum track, whose pads choose their own. */
@@ -184,11 +190,47 @@ const RECORD_HINT = {
 
 /** The toolbar's transport (record, play, stop), its display (position, tempo, meter, quantize) and the click toggles. */
 export function LoopControls({ looper }: { looper: Looper }) {
-  const { beat, recording, layers } = looper;
+  const { beat, recording, layers, region } = looper;
   const waiting = beat?.countIn;
+  const looping = looper.repeat || region !== null;
+  // Space plays and stops, as in any studio; a focused button or the sheet, which plays itself, keeps its own Space
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!(e.target instanceof HTMLElement) || isTyping(e.target) || e.target.closest('button, #sheet-panel')) return;
+      e.preventDefault();
+      if (looper.beat || looper.recording !== 'off') looper.stopAll();
+      else looper.playAll();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [looper]);
   return (
     <>
       <div className="transport" role="group" aria-label="Transport">
+        <button
+          type="button"
+          className={beat && recording === 'off' ? 'play on' : 'play'}
+          aria-label="Play all"
+          title="Play every track from the start marker (Space)"
+          disabled={!layers.length}
+          onClick={() => looper.playAll()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5l11 7-11 7z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Stop all"
+          title="Stop (Space)"
+          disabled={!beat && recording === 'off'}
+          onClick={() => looper.stopAll()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6h12v12H6z" />
+          </svg>
+        </button>
         <button
           type="button"
           className={recording === 'off' ? 'record' : `record on ${recording}`}
@@ -200,34 +242,18 @@ export function LoopControls({ looper }: { looper: Looper }) {
         </button>
         <button
           type="button"
-          className={beat && recording === 'off' ? 'play on' : 'play'}
-          aria-label="Play all"
-          title="Play every track from the start marker"
-          disabled={!layers.length}
-          onClick={() => looper.playAll()}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M8 5l11 7-11 7z" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          aria-label="Stop all"
-          title="Stop"
-          disabled={!beat && recording === 'off'}
-          onClick={() => looper.stopAll()}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 6h12v12H6z" />
-          </svg>
-        </button>
-        <button
-          type="button"
           className="repeat"
-          aria-label="Repeat all"
-          aria-pressed={looper.repeat}
-          title="Repeat all: at the song's end, play every bar again from bar 1"
-          onClick={() => looper.setRepeat(!looper.repeat)}
+          aria-label="Loop"
+          aria-pressed={looping}
+          title={
+            region
+              ? `Looping bars ${region.from + 1}–${region.to}; click to stop looping`
+              : "Loop: at the song's end, play every bar again from bar 1. Select bars in the ruler to loop only those"
+          }
+          onClick={() => {
+            if (region) looper.setRegion(null);
+            looper.setRepeat(!looping);
+          }}
         >
           <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />

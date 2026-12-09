@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Menu } from '../Menu.tsx';
 import type { PadSound } from './drumKits.ts';
 import { download, songMidi, songWav } from './exportSong.ts';
-import { deleteSong, loadSongs, saveSong } from './loopStore.ts';
+import { EMPTY_LOOPS, deleteSong, loadSongs, saveSong } from './loopStore.ts';
 import type { Looper } from './looper.ts';
 
 /**
@@ -52,6 +52,19 @@ export function Songs({ looper, pads }: { looper: Looper; pads: PadSound[] }) {
           Save
         </button>
       </form>
+      <button
+        type="button"
+        disabled={!looper.layers.length}
+        title="New: clear the tracks and start an empty song"
+        onClick={() => {
+          if (!confirm('Start a new song? Tracks you have not saved are lost.')) return;
+          looper.stopAll();
+          looper.restore(EMPTY_LOOPS);
+          setName('');
+        }}
+      >
+        New
+      </button>
       <Menu label={`Open${songs.length ? ` (${songs.length})` : ''}`} ariaLabel="Open a saved song">
         {songs.length ? (
           <ul className="saved-songs" aria-label="Saved songs">

@@ -54,8 +54,8 @@ export interface CopiedTrack {
 /** What Revert puts back; the start bar and region only after a delete, which moved them. */
 interface Arrangement {
   cuts: number[];
-  /** the layers' ids, top to bottom */
-  order: number[];
+  /** the layers, top to bottom */
+  layers: Layer[];
   marks?: { startBar: number; region: Span | null };
   clips: Map<number, Clip>;
 }
@@ -143,6 +143,8 @@ export class Looper {
   countIn = true;
   /** Play goes round the whole song instead of stopping at its end */
   repeat = false;
+  /** how loud everything plays, 0–1 */
+  master = 1;
   /** what the keyboard plays as; a new recording plays as it too */
   keyboardSound: Sound = 'piano';
   recording: Recording = 'off';
@@ -383,10 +385,9 @@ export class Looper {
     const clips = new Map(
       this.layers.map((l): [number, Clip] => [l.id, { from: l.from, end: l.end, bars: l.bars, notes: l.notes }]),
     );
-    const order = this.layers.map((l) => l.id);
     this.history.push({
       cuts: this.cuts,
-      order,
+      layers: [...this.layers],
       marks: marks ? { startBar: this.startBar, region: this.region } : undefined,
       clips,
     });
@@ -636,14 +637,13 @@ export class Looper {
     this.onChange();
   }
 
-  /** Undoes the last delete, move, trim, copy or paste, of bars, a track's section or a track's place. */
+  /** Undoes the last delete, move, trim, copy or paste, of bars, a track, a track's section or a track's place. */
   revert() {
     const last = this.history.pop();
     if (!last) return;
     this.cuts = last.cuts;
-    // a track recorded since goes last
-    const place = (l: Layer) => (last.order.includes(l.id) ? last.order.indexOf(l.id) : Infinity);
-    this.layers = [...this.layers].sort((a, b) => place(a) - place(b));
+    // a track recorded since goes last; one deleted since comes back
+    this.layers = [...last.layers, ...this.layers.filter((l) => !last.layers.includes(l))];
     if (last.marks) Object.assign(this, last.marks);
     for (const layer of this.layers) Object.assign(layer, last.clips.get(layer.id));
     this.onChange();
@@ -723,6 +723,13 @@ export class Looper {
   /** With it on, Play goes back to bar 1 at the song's end instead of stopping there. */
   setRepeat(on: boolean) {
     this.repeat = on;
+    this.onChange();
+  }
+
+  /** Sets the level of everything heard: the tracks, the keyboard, the drums and the click. */
+  setMaster(level: number) {
+    this.master = Math.min(1, Math.max(0, level));
+    Tone.getDestination().volume.value = Tone.gainToDb(this.master);
     this.onChange();
   }
 
@@ -1009,6 +1016,7 @@ export class Looper {
   deleteLayer(id: number) {
     const layer = this.layers.find((l) => l.id === id);
     if (!layer) return;
+    this.remember();
     this.layers = this.layers.filter((l) => l !== layer);
     this.onChange();
   }
@@ -1018,5 +1026,7 @@ export class Looper {
     this.transport.stop();
     this.transport.cancel(0);
     this.click.dispose();
+    // the other pages play through the same output
+    Tone.getDestination().volume.value = 0;
   }
 }

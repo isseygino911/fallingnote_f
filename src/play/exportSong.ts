@@ -20,7 +20,8 @@ export async function songWav(looper: Looper, pads: PadSound[]): Promise<Blob> {
   const ends = notes.map(({ tick, ticks, pedal }) => looper.seconds(tick + ticks) + (pedal ? PEDAL_FADE : 0));
   const length = Math.max(looper.seconds((looper.songEnd ?? 0) * looper.barTicks), ...ends) + TAIL;
   const rendered = await Tone.Offline(async () => {
-    // made inside the render, so they play on its context
+    // made inside the render, so they play on its context, at the master level
+    Tone.getDestination().volume.value = Tone.gainToDb(looper.master);
     const instruments = new Instruments();
     const drums = new Drums(() => {});
     await Promise.all([

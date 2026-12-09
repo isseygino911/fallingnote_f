@@ -331,6 +331,19 @@ export function Playground() {
     sheetChanged();
   };
 
+  // the mixer and the sheet share the place under the tracks: opening one closes the other
+  const showSheet = (open: boolean) => {
+    sheetOpenRef.current = open;
+    setSheetOpen(open);
+    if (open) {
+      setSheetUsed(true);
+      setMixerOpen(false);
+    } else if (sheetOpen) {
+      endTakeRef.current();
+      player?.pause();
+    }
+  };
+
   return (
     <>
       <AppNav current="play">{looper && <Songs looper={looper} pads={setup.pads} />}</AppNav>
@@ -394,7 +407,10 @@ export function Playground() {
               aria-pressed={mixerOpen}
               aria-controls="mixer-panel"
               title="Mixer: a fader, mute and solo for every track"
-              onClick={() => setMixerOpen(!mixerOpen)}
+              onClick={() => {
+                setMixerOpen(!mixerOpen);
+                if (!mixerOpen) showSheet(false);
+              }}
             >
               <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4" />
@@ -407,15 +423,7 @@ export function Playground() {
               aria-pressed={sheetOpen}
               aria-controls="sheet-panel"
               title="Sheet: what you play, written as sheet music"
-              onClick={() => {
-                sheetOpenRef.current = !sheetOpen;
-                setSheetOpen(!sheetOpen);
-                setSheetUsed(true);
-                if (sheetOpen) {
-                  endTakeRef.current();
-                  player?.pause();
-                }
-              }}
+              onClick={() => showSheet(!sheetOpen)}
             >
               <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M10 17V5l9-2v12" />

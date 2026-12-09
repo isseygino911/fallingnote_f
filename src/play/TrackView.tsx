@@ -553,12 +553,17 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
     } else return false;
     return true;
   };
-  // ⌘C and ⌘V, or Ctrl; not while typing, nor with nothing selected, so text still copies
+  // ⌘C, ⌘V and ⌘Z, or Ctrl; not while typing, nor with nothing selected, so text still copies;
+  // the sheet and the note editor keep their own undo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || isTyping(e.target)) return;
       const key = e.key.toLowerCase();
-      if ((key === 'c' && copy()) || (key === 'v' && paste())) e.preventDefault();
+      const ownUndo = e.target instanceof Element && e.target.closest('#sheet-panel, .piano-roll');
+      if (key === 'z' && looper.canRevert && !ownUndo) {
+        looper.revert();
+        e.preventDefault();
+      } else if ((key === 'c' && copy()) || (key === 'v' && paste())) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -671,7 +676,7 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
               <button
                 type="button"
                 disabled={!looper.canRevert}
-                title="Undo the last delete, move, trim, copy or paste"
+                title="Undo the last delete, move, trim, copy or paste (⌘Z)"
                 onClick={() => looper.revert()}
               >
                 ↶ Undo

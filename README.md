@@ -73,10 +73,17 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   stopped layer comes back in at the next bar line), its name **Loop N · K
   bars** or **Drums N · K bars** (click to rename), and **×** to delete. Loop
   notes rise in green; a drum-only layer is violet.
-- **Play all** restarts every layer from bar 1. **Stop all** stops everything,
-  including the metronome and a recording. **Repeat all**, the arrows
-  beside Stop, sends Play back to bar 1 at the song's end instead of stopping
-  there; a loop region still wins over it.
+- The transport reads Play, Stop, Record, Loop. **Play all** restarts every
+  layer from bar 1. **Stop all** stops everything, including the metronome and
+  a recording. **Space** does either, unless a button or the sheet has the
+  focus. **Loop** sends Play back to bar 1 at the song's end instead of
+  stopping there; it is also lit while selected bars loop, and clicking it
+  then ends that loop.
+- **Mixer** and **Sheet** share the place under the tracks: opening one closes
+  the other. The mixer ends with a **Master** fader for everything heard; it
+  is applied to the WAV too, and is back at full on the next visit.
+- Deleting a track can be undone with the tracks' **Undo**, or ⌘Z.
+- **New** in the top bar clears the tracks for an empty song, after asking.
 - Nothing is saved: layers are gone when the page is left.
 - Drums: the **Drums** button in the top bar opens a side panel of eight pads,
   5–8 on top and 1–4 below. It opens to the right of the keyboard, which narrows
