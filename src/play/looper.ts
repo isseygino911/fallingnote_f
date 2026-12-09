@@ -109,7 +109,7 @@ export const PEDAL_FADE = 3;
  * Each layer is a clip on the timeline, playing its bars once; copying a
  * section lays it down again right after itself. The song ends where the last
  * clip does, and Play runs once from the start bar to that end and stops, or
- * goes round the loop region when one is set.
+ * goes round: the loop region when one is set, the whole song with Repeat on.
  */
 /**
  * Older saves' layers with their repeats written out: a layer that went round
@@ -141,6 +141,8 @@ export class Looper {
   quantize: Quantize = '1/8';
   metronome = true;
   countIn = true;
+  /** Play goes round the whole song instead of stopping at its end */
+  repeat = false;
   /** what the keyboard plays as; a new recording plays as it too */
   keyboardSound: Sound = 'piano';
   recording: Recording = 'off';
@@ -303,7 +305,7 @@ export class Looper {
 
   /**
    * Where on the timeline transport tick `tick` falls, in ticks from bar 1.
-   * With `wrap`, a bar line past the loop region's end goes back to its start: never
+   * With `wrap`, a bar line past the end of the bars Play goes round goes back to their start: never
    * while counting in or recording, so a recording can run past the end.
    */
   private position(tick: number, wrap: boolean) {
@@ -311,16 +313,16 @@ export class Looper {
     for (const a of this.anchors) if (a.tick <= tick) anchor = a;
     const pos = anchor.pos + tick - anchor.tick;
     const { barTicks } = this.meter;
-    const loop = this.region;
+    const loop = this.round;
     if (!wrap || !loop || this.recording !== 'off' || pos < loop.to * barTicks || pos % barTicks) return pos;
     this.anchors = [...this.anchors.slice(-7), { tick, pos: loop.from * barTicks }];
     return loop.from * barTicks;
   }
 
-  /** Whether loops playing with no region set have reached the song's end, where Play stops; never while recording. */
+  /** Whether loops playing with nothing to go round have reached the song's end, where Play stops; never while recording. */
   private pastSongEnd(pos: number) {
     const end = this.songEnd;
-    if (this.region || end === null || this.recording !== 'off' || !this.layers.some((layer) => layer.playing)) return false;
+    if (this.round || end === null || this.recording !== 'off' || !this.layers.some((layer) => layer.playing)) return false;
     return pos >= end * this.meter.barTicks;
   }
 
@@ -341,6 +343,13 @@ export class Looper {
   get songEnd() {
     if (!this.layers.length) return null;
     return this.timelineBar(Math.max(...this.layers.map((l) => this.clipEnd(l))));
+  }
+
+  /** The timeline bars Play goes round: the region, or with Repeat on the whole song; null when it plays once. */
+  private get round(): Span | null {
+    if (this.region) return this.region;
+    const end = this.songEnd;
+    return this.repeat && end ? { from: 0, to: end } : null;
   }
 
   /** The bars Play covers: round the region, or once from the start bar to the song's end. */
@@ -708,6 +717,12 @@ export class Looper {
 
   setMetronome(on: boolean) {
     this.metronome = on;
+    this.onChange();
+  }
+
+  /** With it on, Play goes back to bar 1 at the song's end instead of stopping there. */
+  setRepeat(on: boolean) {
+    this.repeat = on;
     this.onChange();
   }
 

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useEffect, useState } from 'react';
 import type { Clock, LoopPoints } from './clock/clock.ts';
 import { formatTime } from './format.ts';
@@ -27,7 +28,7 @@ export function SeekBar({ clock, duration, points }: Props) {
   return (
     <div className="seek">
       <span className="time">{formatTime(time)}</span>
-      <div className="seek-track">
+      <div className="seek-track" style={{ '--played': percent(time) } as CSSProperties}>
         {a !== null && b !== null && (
           <span className="loop-region" style={{ left: percent(a), width: percent(b - a) }} />
         )}

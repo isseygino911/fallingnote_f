@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { noteName } from '../shared/key.ts';
 import { History } from './history.ts';
 import { addNote, moveNote, removeNote, resizeNote, setBars, snap } from './loopEdit.ts';
+import { trackColor } from './LoopBar.tsx';
 import type { Layer, Looper } from './looper.ts';
 import type { Baked } from './loops.ts';
 import { HIGHEST, LOWEST, isBlack } from './sheet.ts';
@@ -182,20 +183,28 @@ export function PianoRoll({
 
   const beatTicks = barTicks / Number(looper.signature.split('/')[0]);
   const beats = Array.from({ length: Math.round(length / beatTicks) }, (_, i) => i * beatTicks);
+  // the quantize grid between the beats, where it is finer than they are
+  const steps =
+    grid > 1 && grid < beatTicks
+      ? Array.from({ length: Math.round(length / grid) }, (_, i) => i * grid).filter((tick) => tick % beatTicks)
+      : [];
 
   return (
     <section
       className={layer.drums ? 'piano-roll drum-loop' : 'piano-roll'}
       aria-label={`Edit ${layer.name}`}
+      style={trackColor(layer)}
       tabIndex={-1}
       onKeyDown={keyDown}
     >
       <header>
-        <strong>{layer.name}</strong>
+        <strong className="roll-title">{layer.name}</strong>
+        <span className="roll-label">Length</span>
         <div className="group" role="group" aria-label="Loop length">
           <button
             type="button"
             aria-label="One bar shorter"
+            title="Make the loop one bar shorter"
             disabled={loop.bars <= 1}
             onClick={() => commit(setBars(history.present, history.present.bars - 1, barTicks))}
           >
@@ -207,6 +216,7 @@ export function PianoRoll({
           <button
             type="button"
             aria-label="One bar longer"
+            title="Make the loop one bar longer"
             onClick={() => commit(setBars(history.present, history.present.bars + 1, barTicks))}
           >
             +
@@ -227,14 +237,14 @@ export function PianoRoll({
           Delete note
         </button>
         <p className="hint">Click to add · drag to move · drag the right end to resize · right-click to delete</p>
-        <button type="button" aria-label="Close editor" onClick={onClose}>
+        <button type="button" aria-label="Close editor" title="Close the note editor (Esc)" onClick={onClose}>
           ×
         </button>
       </header>
       <div className="roll-body" ref={body}>
         <ol className="roll-keys" aria-hidden="true">
           {rows.map((pitch) => (
-            <li key={pitch} className={!layer.drums && isBlack(pitch) ? 'black' : undefined}>
+            <li key={pitch} className={layer.drums ? 'pad-row' : isBlack(pitch) ? 'black' : pitch % 12 === 0 ? 'c' : undefined}>
               {layer.drums ? pads[pitch] : noteName(pitch + 12 * layer.octave)}
             </li>
           ))}
@@ -260,6 +270,9 @@ export function PianoRoll({
                 <rect key={pitch} className="black-row" x={0} y={i} width={length} height={1} />
               ) : null,
             )}
+            {steps.map((tick) => (
+              <line key={tick} className="step" x1={tick} x2={tick} y1={0} y2={rows.length} />
+            ))}
             {beats.map((tick) => (
               <line key={tick} className={tick % barTicks ? 'beat' : 'bar'} x1={tick} x2={tick} y1={0} y2={rows.length} />
             ))}

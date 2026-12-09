@@ -1,31 +1,35 @@
+import type { ReactNode } from 'react';
 import { Logo } from './brand/Logo.tsx';
 import { Link } from './router.ts';
 import { LIBRARY_PATH, PLAY_PATH, SHEETS_PATH, TRANSPOSE_PATH } from './routes.ts';
 
 interface Props {
   current: 'songs' | 'sheets' | 'transpose' | 'play' | null;
+  /** what the page adds at the end of the row, such as the Play page's song controls */
+  children?: ReactNode;
 }
 
+const PAGES = [
+  { id: 'songs', href: LIBRARY_PATH, label: 'Songs' },
+  { id: 'sheets', href: SHEETS_PATH, label: 'Sheets' },
+  { id: 'transpose', href: TRANSPOSE_PATH, label: 'Transpose' },
+  { id: 'play', href: PLAY_PATH, label: 'Studio' },
+] as const;
+
 /** The main menu, shown on every page outside a song. */
-export function AppNav({ current }: Props) {
+export function AppNav({ current, children }: Props) {
   return (
     <nav className="nav" aria-label="Main">
       <span className="brand">
         <Logo />
         TONIKA
       </span>
-      <Link href={LIBRARY_PATH} aria-current={current === 'songs' ? 'page' : undefined}>
-        Songs
-      </Link>
-      <Link href={SHEETS_PATH} aria-current={current === 'sheets' ? 'page' : undefined}>
-        Sheets
-      </Link>
-      <Link href={TRANSPOSE_PATH} aria-current={current === 'transpose' ? 'page' : undefined}>
-        Transpose a sheet
-      </Link>
-      <Link href={PLAY_PATH} aria-current={current === 'play' ? 'page' : undefined}>
-        Play
-      </Link>
+      {PAGES.map(({ id, href, label }) => (
+        <Link key={id} href={href} aria-current={current === id ? 'page' : undefined}>
+          {label}
+        </Link>
+      ))}
+      {children}
     </nav>
   );
 }

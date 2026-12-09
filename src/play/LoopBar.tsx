@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useState } from 'react';
 import type { Instruments } from '../clock/instruments.ts';
 import type { Layer, Looper } from './looper.ts';
@@ -15,32 +16,28 @@ function Tempo({ looper }: { looper: Looper }) {
     setDraft(null);
   };
   return (
-    <div className="group" role="group" aria-label="Tempo">
-      <button type="button" aria-label="Slower" onClick={() => looper.setBpm(looper.bpm - 1)}>
+    <div className="tempo" role="group" aria-label="Tempo">
+      <button type="button" aria-label="Slower" title="Slower" onClick={() => looper.setBpm(looper.bpm - 1)}>
         −
       </button>
-      <label className="tempo">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={MIN_BPM}
-          max={MAX_BPM}
-          aria-label="Tempo in BPM"
-          value={draft ?? looper.bpm}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && commit()}
-        />
-        BPM
-      </label>
-      <button type="button" aria-label="Faster" onClick={() => looper.setBpm(looper.bpm + 1)}>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={MIN_BPM}
+        max={MAX_BPM}
+        aria-label="Tempo in BPM"
+        value={draft ?? looper.bpm}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+      />
+      <button type="button" aria-label="Faster" title="Faster" onClick={() => looper.setBpm(looper.bpm + 1)}>
         +
       </button>
     </div>
   );
 }
 
-/** A layer: its name (click to rename), how long it is, play or stop, delete. */
 /** Stops the layer at once, or starts it at the next bar line. */
 export function LayerPlay({ looper, layer }: { looper: Looper; layer: Layer }) {
   return (
@@ -48,6 +45,7 @@ export function LayerPlay({ looper, layer }: { looper: Looper; layer: Layer }) {
       type="button"
       className="layer-play"
       aria-label={`${layer.playing ? 'Stop' : 'Play'} ${layer.name}`}
+      title={layer.playing ? 'Stop this track' : 'Play this track'}
       onClick={() => looper.toggleLayer(layer.id)}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -86,8 +84,40 @@ export function LayerName({ looper, layer }: { looper: Looper; layer: Layer }) {
 
 export function LayerDelete({ looper, layer }: { looper: Looper; layer: Layer }) {
   return (
-    <button type="button" aria-label={`Delete ${layer.name}`} onClick={() => looper.deleteLayer(layer.id)}>
+    <button type="button" className="layer-delete" aria-label={`Delete ${layer.name}`} title="Delete this track" onClick={() => looper.deleteLayer(layer.id)}>
       ×
+    </button>
+  );
+}
+
+/** M: silences the layer without stopping it. */
+export function LayerMute({ looper, layer }: { looper: Looper; layer: Layer }) {
+  return (
+    <button
+      type="button"
+      className="toggle mute"
+      aria-pressed={layer.muted}
+      aria-label={`Mute ${layer.name}`}
+      title="Mute this track"
+      onClick={() => looper.toggleMute(layer.id)}
+    >
+      M
+    </button>
+  );
+}
+
+/** S: only soloed layers sound while any is soloed. */
+export function LayerSolo({ looper, layer }: { looper: Looper; layer: Layer }) {
+  return (
+    <button
+      type="button"
+      className="toggle solo"
+      aria-pressed={layer.solo}
+      aria-label={`Solo ${layer.name}`}
+      title="Solo: hear only this track"
+      onClick={() => looper.toggleSolo(layer.id)}
+    >
+      S
     </button>
   );
 }
@@ -105,6 +135,7 @@ export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer })
       value={percent}
       aria-label={`${layer.name} volume`}
       title={`Volume ${percent}%`}
+      style={{ '--played': `${percent}%` } as CSSProperties}
       onChange={(e) => looper.setVolume(layer.id, Number(e.target.value) / 100)}
     />
   );
@@ -123,12 +154,18 @@ export function LayerSound({ looper, layer, instruments }: { looper: Looper; lay
   );
 }
 
+/** The colours tracks take in turn; a track keeps its own in the lanes and in the note editor. */
+const TRACK_COLORS = ['#4cc38a', '#5aa9f0', '#f2b54d', '#e879a6', '#b08cff', '#4fd1c5', '#f08a5d', '#c3d55b'];
+
+/** The layer's colour, as the `--track` the styles draw its clips and notes in. */
+export const trackColor = (layer: Layer) => ({ '--track': TRACK_COLORS[layer.id % TRACK_COLORS.length] }) as CSSProperties;
+
 export const layerClass = (base: string, layer: Layer) =>
   [base, layer.playing && 'playing', layer.drums && 'drum-loop'].filter(Boolean).join(' ');
 
 function LayerChip({ looper, layer, instruments }: { looper: Looper; layer: Layer; instruments: Instruments }) {
   return (
-    <li className={layerClass('layer', layer)}>
+    <li className={layerClass('layer', layer)} style={trackColor(layer)}>
       <LayerPlay looper={looper} layer={layer} />
       <LayerName looper={looper} layer={layer} />
       <LayerSound looper={looper} layer={layer} instruments={instruments} />
@@ -139,22 +176,36 @@ function LayerChip({ looper, layer, instruments }: { looper: Looper; layer: Laye
 }
 
 const RECORD_LABEL = { off: 'Record', 'count-in': 'Cancel', recording: 'Done' };
+const RECORD_HINT = {
+  off: 'Record a new track from your keyboard or the drum pads',
+  'count-in': 'Cancel the recording before it starts',
+  recording: 'Finish: what you played becomes a track',
+};
 
-/** The toolbar's transport zone (record, play, stop, where the beat is) and timing zone (tempo, meter, quantize, clicks). */
+/** The toolbar's transport (record, play, stop), its display (position, tempo, meter, quantize) and the click toggles. */
 export function LoopControls({ looper }: { looper: Looper }) {
   const { beat, recording, layers } = looper;
+  const waiting = beat?.countIn;
   return (
     <>
-      <div className="zone" role="group" aria-label="Transport">
+      <div className="transport" role="group" aria-label="Transport">
         <button
           type="button"
-          className={recording === 'off' ? 'record' : 'record danger'}
+          className={recording === 'off' ? 'record' : `record on ${recording}`}
+          title={RECORD_HINT[recording]}
           onClick={() => (recording === 'off' ? looper.record() : looper.done())}
         >
           <span className="record-dot" aria-hidden="true" />
           {RECORD_LABEL[recording]}
         </button>
-        <button type="button" aria-label="Play all" title="Play all" disabled={!layers.length} onClick={() => looper.playAll()}>
+        <button
+          type="button"
+          className={beat && recording === 'off' ? 'play on' : 'play'}
+          aria-label="Play all"
+          title="Play every track from the start marker"
+          disabled={!layers.length}
+          onClick={() => looper.playAll()}
+        >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8 5l11 7-11 7z" />
           </svg>
@@ -162,7 +213,7 @@ export function LoopControls({ looper }: { looper: Looper }) {
         <button
           type="button"
           aria-label="Stop all"
-          title="Stop all"
+          title="Stop"
           disabled={!beat && recording === 'off'}
           onClick={() => looper.stopAll()}
         >
@@ -170,45 +221,82 @@ export function LoopControls({ looper }: { looper: Looper }) {
             <path d="M6 6h12v12H6z" />
           </svg>
         </button>
-        <span
-          // remounted on every beat so its pulse plays again
-          key={beat ? `${beat.bar}.${beat.beat}` : 'stopped'}
-          className={beat ? (beat.beat === 1 ? 'beat-counter downbeat' : 'beat-counter') : 'beat-counter stopped'}
-          aria-hidden="true"
+        <button
+          type="button"
+          className="repeat"
+          aria-label="Repeat all"
+          aria-pressed={looper.repeat}
+          title="Repeat all: at the song's end, play every bar again from bar 1"
+          onClick={() => looper.setRepeat(!looper.repeat)}
         >
-          {beat ? (beat.countIn ? (beat.left ? `Count-in ${beat.left}` : 'Wait') : `${beat.bar}.${beat.beat}`) : '–.–'}
-        </span>
+          <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+        </button>
       </div>
-      <div className="zone" role="group" aria-label="Timing">
-        <Tempo looper={looper} />
-        <select
-          aria-label="Time signature"
-          value={looper.signature}
-          disabled={looper.signatureLocked}
-          title={looper.signatureLocked ? 'Delete every layer to change the time signature' : 'Time signature'}
-          onChange={(e) => looper.setSignature(e.target.value as TimeSignature)}
-        >
-          {TIME_SIGNATURES.map((signature) => (
-            <option key={signature}>{signature}</option>
-          ))}
-        </select>
-        <label className="field">
-          Quantize
-          <select value={looper.quantize} onChange={(e) => looper.setQuantize(e.target.value as Quantize)}>
+      <div className="lcd" role="group" aria-label="Timing">
+        <div className="lcd-cell position" aria-hidden="true">
+          <span
+            // remounted on every beat so its pulse plays again
+            key={beat ? `${beat.bar}.${beat.beat}` : 'stopped'}
+            className={beat ? (beat.beat === 1 ? 'beat-counter downbeat' : 'beat-counter') : 'beat-counter stopped'}
+          >
+            {beat ? (waiting ? (beat.left ?? '···') : `${beat.bar}.${beat.beat}`) : '1.1'}
+          </span>
+          <span className="lcd-label">{waiting ? (beat.left ? 'Count-in' : 'Wait') : 'Bar · Beat'}</span>
+        </div>
+        <div className="lcd-cell">
+          <Tempo looper={looper} />
+          <span className="lcd-label">Tempo</span>
+        </div>
+        <label className="lcd-cell">
+          <select
+            aria-label="Time signature"
+            value={looper.signature}
+            disabled={looper.signatureLocked}
+            title={looper.signatureLocked ? 'Delete every track to change the time signature' : 'Time signature'}
+            onChange={(e) => looper.setSignature(e.target.value as TimeSignature)}
+          >
+            {TIME_SIGNATURES.map((signature) => (
+              <option key={signature}>{signature}</option>
+            ))}
+          </select>
+          <span className="lcd-label">Time</span>
+        </label>
+        <label className="lcd-cell">
+          <select
+            aria-label="Quantize"
+            title="Quantize: what you record snaps to this grid"
+            value={looper.quantize}
+            onChange={(e) => looper.setQuantize(e.target.value as Quantize)}
+          >
             {QUANTIZE.map((quantize) => (
               <option key={quantize}>{quantize}</option>
             ))}
           </select>
+          <span className="lcd-label">Quantize</span>
         </label>
+      </div>
+      <div className="group clicks" role="group" aria-label="Clicks">
         <button
           type="button"
           className="toggle"
           aria-pressed={looper.metronome}
+          title="Metronome: a click on every beat"
           onClick={() => looper.setMetronome(!looper.metronome)}
         >
+          <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 3h6l4 18H5zM12 15l5-9M7.5 15h9" />
+          </svg>
           Metronome
         </button>
-        <button type="button" className="toggle" aria-pressed={looper.countIn} onClick={() => looper.setCountIn(!looper.countIn)}>
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={looper.countIn}
+          title="Count-in: a bar of clicks before recording starts"
+          onClick={() => looper.setCountIn(!looper.countIn)}
+        >
           Count-in
         </button>
       </div>

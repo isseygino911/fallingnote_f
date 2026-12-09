@@ -1,9 +1,9 @@
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTyping } from './DrumPanel.tsx';
 import { PAD_COUNT } from './drumKits.ts';
 import type { Instruments } from '../clock/instruments.ts';
-import { LayerDelete, LayerName, LayerPlay, LayerSound, LayerVolume, layerClass } from './LoopBar.tsx';
+import { LayerDelete, LayerMute, LayerName, LayerPlay, LayerSolo, LayerSound, LayerVolume, layerClass, trackColor } from './LoopBar.tsx';
 import type { CopiedTrack, Layer, Looper, Span } from './looper.ts';
 import { MAX_OCTAVE } from './looper.ts';
 import { PianoRoll } from './PianoRoll.tsx';
@@ -15,40 +15,55 @@ const ROOM_BARS = 4;
 /** Fewest pitch rows a lane is drawn with, so a loop of one note is not a full-height bar. */
 const MIN_ROWS = 12;
 
-/** One lane: the layer's clip as a little piano roll, bar by bar as each bar in view plays it, from bar `start`. */
+/** Bars `from` on, `size` of them. */
+const run = (from: number, size: number) => Array.from({ length: size }, (_, i) => from + i);
+
+/**
+ * One lane: the layer's clip, framed and named once for each pass of it in view, and its notes
+ * as a little piano roll, bar by bar as each bar in view plays it, from bar `start`.
+ */
 function Lane({ looper, layer, start }: { looper: Looper; layer: Layer; start: number }) {
   const { barTicks } = looper;
   const pitches = layer.notes.map((note) => note.pitch);
   const top = layer.drums ? PAD_COUNT - 1 : Math.max(...pitches);
   const rows = layer.drums ? PAD_COUNT : Math.max(MIN_ROWS, top - Math.min(...pitches) + 1);
+  /** the bar of the loop each bar in view plays; null where the clip is not */
+  const loopBars = run(start, PAGE_BARS).map((bar) => looper.loopBar(layer, looper.sourceBar(bar)));
+  /** each pass in view: the bar in view it begins at, and how many bars of it follow */
+  const passes: { at: number; size: number }[] = [];
+  loopBars.forEach((loopBar, i) => {
+    if (loopBar === null) return;
+    const last = passes[passes.length - 1];
+    if (last && last.at + last.size === i && loopBar !== 0) last.size++;
+    else passes.push({ at: i, size: 1 });
+  });
   return (
-    <svg className="lane" viewBox={`0 0 ${PAGE_BARS * barTicks} ${rows}`} preserveAspectRatio="none" aria-hidden="true">
-      {Array.from({ length: PAGE_BARS }, (_, i) => {
-        const bar = start + i;
-        const loopBar = looper.loopBar(layer, looper.sourceBar(bar));
-        if (loopBar === null) return null;
-        const x = i * barTicks - loopBar * barTicks;
-        return (
-          <g key={i}>
-            <rect className="pass" x={i * barTicks} y={0} width={barTicks} height={rows} />
-            {loopBar === 0 && <line className="pass-start" x1={i * barTicks} x2={i * barTicks} y1={0} y2={rows} />}
-            {layer.notes.map((note, n) =>
-              Math.floor(note.tick / barTicks) === loopBar ? (
-                <rect
-                  key={n}
-                  className="note"
-                  x={x + note.tick}
-                  y={top - note.pitch + (layer.drums ? 0.2 : 0)}
-                  // a drum hit has no length; it is drawn as a 32nd
-                  width={layer.drums ? barTicks / 32 : Math.max(note.duration, barTicks / 64)}
-                  height={layer.drums ? 0.6 : 1}
-                />
-              ) : null,
-            )}
-          </g>
-        );
-      })}
-    </svg>
+    <div className="lane" aria-hidden="true">
+      {passes.map(({ at, size }) => (
+        <div key={at} className="clip" style={{ left: `${(at / PAGE_BARS) * 100}%`, width: `${(size / PAGE_BARS) * 100}%` }}>
+          <span className="clip-name">{layer.name}</span>
+        </div>
+      ))}
+      <svg className="lane-notes" viewBox={`0 0 ${PAGE_BARS * barTicks} ${rows}`} preserveAspectRatio="none">
+        {loopBars.map((loopBar, i) =>
+          loopBar === null
+            ? null
+            : layer.notes.map((note, n) =>
+                Math.floor(note.tick / barTicks) === loopBar ? (
+                  <rect
+                    key={`${i}.${n}`}
+                    className="note"
+                    x={(i - loopBar) * barTicks + note.tick}
+                    y={top - note.pitch + (layer.drums ? 0.2 : 0)}
+                    // a drum hit has no length; it is drawn as a 32nd
+                    width={layer.drums ? barTicks / 32 : Math.max(note.duration, barTicks / 64)}
+                    height={layer.drums ? 0.6 : 1}
+                  />
+                ) : null,
+              ),
+        )}
+      </svg>
+    </div>
   );
 }
 
@@ -73,9 +88,6 @@ interface ClipDrag {
 
 /** The keys held at a click. */
 type Keys = { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean };
-
-/** Bars `from` on, `size` of them. */
-const run = (from: number, size: number) => Array.from({ length: size }, (_, i) => from + i);
 
 /** The span from the first to the last of `bars`; null with none. */
 const spanOf = (bars: number[]): Span | null => (bars.length ? { from: Math.min(...bars), to: Math.max(...bars) + 1 } : null);
@@ -425,8 +437,9 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
   useEffect(() => {
     if (heard !== null && (heard < start || heard >= start + PAGE_BARS)) setStart(heard - (heard % PAGE_BARS));
   }, [heard, start]);
-  // the scrollbar shows where the view is when the playhead turned it, leaving it be mid-scroll
-  useEffect(() => {
+  // the scrollbar shows where the view is when the playhead turned it, leaving it be mid-scroll; before the
+  // browser paints, or a shorter scrollbar clamps first and its scroll event turns the view to the wrong bars
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (el && barScrolledTo(el, total) !== start) el.scrollLeft = (start / total) * el.scrollWidth;
   }, [start, total]);
@@ -645,7 +658,12 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
   };
   return (
     <>
-      <section className="tracks" aria-label="Tracks" style={{ '--bars': PAGE_BARS } as CSSProperties} ref={tracks}>
+      <section
+        className="tracks"
+        aria-label="Tracks"
+        style={{ '--bars': PAGE_BARS, '--beats': looper.signature.split('/')[0] } as CSSProperties}
+        ref={tracks}
+      >
         {/* every row, so the bar marks and the playhead over them reach the last track however far the list scrolls */}
         <div className="tracks-body">
           <div className="track ruler-row">
@@ -656,8 +674,9 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
                 title="Undo the last delete, move, trim, copy or paste"
                 onClick={() => looper.revert()}
               >
-                Revert
+                ↶ Undo
               </button>
+              {!picked && !region && <span className="ruler-hint">Click a bar number to select it</span>}
               {picked && (
                 <>
                   <button
@@ -730,7 +749,7 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  style={lift ? { transform: `translateY(${rowShift(i)}px)` } : undefined}
+                  style={{ ...trackColor(layer), transform: lift ? `translateY(${rowShift(i)}px)` : undefined }}
                 >
                   <div className="track-head">
                     <button
@@ -768,26 +787,8 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
                     </button>
                     <LayerPlay looper={looper} layer={layer} />
                     <LayerName looper={looper} layer={layer} />
-                    <button
-                      type="button"
-                      className="toggle"
-                      aria-pressed={layer.muted}
-                      aria-label={`Mute ${layer.name}`}
-                      title="Mute"
-                      onClick={() => looper.toggleMute(layer.id)}
-                    >
-                      M
-                    </button>
-                    <button
-                      type="button"
-                      className="toggle"
-                      aria-pressed={layer.solo}
-                      aria-label={`Solo ${layer.name}`}
-                      title="Solo"
-                      onClick={() => looper.toggleSolo(layer.id)}
-                    >
-                      S
-                    </button>
+                    <LayerMute looper={looper} layer={layer} />
+                    <LayerSolo looper={looper} layer={layer} />
                     <LayerSound looper={looper} layer={layer} instruments={instruments} />
                     <LayerVolume looper={looper} layer={layer} />
                     <TrackOptions looper={looper} layer={layer} />
@@ -811,7 +812,18 @@ export function TrackView({ looper, instruments, pads }: { looper: Looper; instr
               ))}
             </ul>
           ) : (
-            <p className="tracks-empty">Press Record and play: each loop you make becomes a track here.</p>
+            <div className="tracks-empty">
+              <strong>No tracks yet</strong>
+              <ol>
+                <li>
+                  Press <b>Record</b> and play your keyboard or the drum pads.
+                </li>
+                <li>
+                  Press <b>Done</b>: what you played becomes a track here.
+                </li>
+                <li>Record again to layer more tracks over it.</li>
+              </ol>
+            </div>
           )}
           <div className="bar-marks">
             {selected

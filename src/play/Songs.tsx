@@ -1,12 +1,13 @@
 import { useState } from 'react';
+import { Menu } from '../Menu.tsx';
 import type { PadSound } from './drumKits.ts';
 import { download, songMidi, songWav } from './exportSong.ts';
 import { deleteSong, loadSongs, saveSong } from './loopStore.ts';
 import type { Looper } from './looper.ts';
 
 /**
- * Saves the loops as a named song, lists the saved songs to open again, and
- * downloads the song as audio or MIDI, named after it.
+ * Saves the loops as a named song, opens a saved song again, and downloads the
+ * song as audio or MIDI, named after it.
  */
 export function Songs({ looper, pads }: { looper: Looper; pads: PadSound[] }) {
   const [songs, setSongs] = useState(() => loadSongs(localStorage));
@@ -27,23 +28,63 @@ export function Songs({ looper, pads }: { looper: Looper; pads: PadSound[] }) {
     }
   };
   return (
-    <section className="songs" aria-label="Songs">
+    <section className="project" aria-label="Song">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        <input aria-label="Song name" placeholder="Song name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input aria-label="Song name" placeholder="Untitled song" value={name} onChange={(e) => setName(e.target.value)} />
         <button
           type="submit"
           disabled={!title || !looper.layers.length}
-          title={songs.some((song) => song.name === title) ? `Save over “${title}”` : 'Save these loops as a song'}
+          title={
+            !looper.layers.length
+              ? 'Record a track first, then save it as a song'
+              : !title
+                ? 'Name the song to save it'
+                : songs.some((song) => song.name === title)
+                  ? `Save over “${title}”`
+                  : 'Save these tracks as a song'
+          }
         >
           Save
         </button>
       </form>
-      <div className="downloads" role="group" aria-label="Download the song">
+      <Menu label={`Open${songs.length ? ` (${songs.length})` : ''}`} ariaLabel="Open a saved song">
+        {songs.length ? (
+          <ul className="saved-songs" aria-label="Saved songs">
+            {songs.map((song) => (
+              <li key={song.name} aria-current={song.name === title || undefined}>
+                <button
+                  type="button"
+                  data-closes
+                  title="Open: the tracks on the page give way to this song's"
+                  onClick={() => {
+                    looper.stopAll();
+                    looper.restore(song.loops);
+                    setName(song.name);
+                  }}
+                >
+                  {song.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${song.name}`}
+                  title="Delete this song"
+                  onClick={() => setSongs(deleteSong(localStorage, song.name))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="menu-note">No saved songs yet. Name your song and press Save.</p>
+        )}
+      </Menu>
+      <div className="group" role="group" aria-label="Download the song">
         <button
           type="button"
           disabled={!looper.layers.length || rendering === 'rendering'}
@@ -54,7 +95,8 @@ export function Songs({ looper, pads }: { looper: Looper; pads: PadSound[] }) {
           }
           onClick={renderWav}
         >
-          {rendering === 'rendering' ? 'Rendering…' : rendering === 'failed' ? 'WAV failed' : '↓ WAV'}
+          <DownloadIcon />
+          {rendering === 'rendering' ? 'Rendering…' : rendering === 'failed' ? 'WAV failed' : 'WAV'}
         </button>
         <button
           type="button"
@@ -62,38 +104,18 @@ export function Songs({ looper, pads }: { looper: Looper; pads: PadSound[] }) {
           title="Download the whole song as MIDI notes, to open in GarageBand, Logic or another music app"
           onClick={() => download(songMidi(looper), `${file}.mid`)}
         >
-          ↓ MIDI
+          <DownloadIcon />
+          MIDI
         </button>
       </div>
-      {songs.length ? (
-        <ul aria-label="Saved songs">
-          {songs.map((song) => (
-            <li key={song.name} aria-current={song.name === title || undefined}>
-              <button
-                type="button"
-                title="Open: the loops on the page give way to this song's"
-                onClick={() => {
-                  looper.stopAll();
-                  looper.restore(song.loops);
-                  setName(song.name);
-                }}
-              >
-                {song.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${song.name}`}
-                title="Delete this song"
-                onClick={() => setSongs(deleteSong(localStorage, song.name))}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No saved songs yet.</p>
-      )}
     </section>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+    </svg>
   );
 }

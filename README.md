@@ -8,13 +8,13 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 | `/song/<id>` | **Falling notes** over an 88-key keyboard: speed, seek, loop A/B, transpose with a sampled piano, note names, MIDI export. |
 | `/song/<id>/sheet` | **Sheet music**: the song as a two-staff piano score, drawn with Verovio. The notes sounding now are highlighted and kept in view; tap a note to jump there. Speed, seek, PDF download (A4, 300 dpi), and Remake score under More. The score takes about half a minute to make the first time. |
 | `/transpose` | **Transpose a sheet**: upload a sheet, change its key, download a PDF or MEI. Nothing is stored and there is no audio. |
-| `/play` | **Play**: a USB MIDI keyboard and eight drum pads, live. Each key lights on the keyboard and its note rises while held. |
+| `/play` | **Studio**: a USB MIDI keyboard and eight drum pads, live. Each key lights on the keyboard and its note rises while held. |
 
 `?t=<seconds>` on a song address opens it at that position.
 
 ## Navigation
 
-- Outside a song, the main menu: **Tonika | Songs | Sheets | Transpose a sheet | Play**.
+- Outside a song, the main menu: **Tonika | Songs | Sheets | Transpose | Studio**.
 - Inside a song, a song header replaces it: back to Songs, the title, and the
   tabs **Falling notes | Sheet music**. Switching tabs keeps the playback
   position (the link carries it as `?t=<seconds>`). The playback controls are
@@ -70,7 +70,9 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   bars** or **Drums N · K bars** (click to rename), and **×** to delete. Loop
   notes rise in green; a drum-only layer is violet.
 - **Play all** restarts every layer from bar 1. **Stop all** stops everything,
-  including the metronome and a recording.
+  including the metronome and a recording. **Repeat all**, the arrows
+  beside Stop, sends Play back to bar 1 at the song's end instead of stopping
+  there; a loop region still wins over it.
 - Nothing is saved: layers are gone when the page is left.
 - Drums: the **Drums** button in the top bar opens a side panel of eight pads,
   5–8 on top and 1–4 below. It opens to the right of the keyboard, which narrows

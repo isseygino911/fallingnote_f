@@ -654,6 +654,30 @@ describe('Looper', () => {
       expect(looper.layers[0].playing).toBe(true);
     });
 
+    it('goes round the whole song with Repeat on, back to bar 1 from wherever Play started, and never stops', () => {
+      const looper = newLooper();
+      looper.restore(loopsOf([FOUR_BARS], { startBar: 3 }));
+      looper.setRepeat(true);
+      looper.playAll();
+      tone.transport.stop.mockClear();
+      expect(songPitches(3)).toEqual([
+        [62, 63],
+        [60, 61],
+        [62, 63],
+      ]);
+      expect(tone.transport.stop).not.toHaveBeenCalled();
+      expect(looper.layers[0].playing).toBe(true);
+    });
+
+    it('goes round the region rather than the whole song when both are set', () => {
+      const looper = playingLooper([FOUR_BARS], { region: { from: 0, to: 1 } });
+      looper.setRepeat(true);
+      expect(songPitches(2)).toEqual([
+        [60, 61],
+        [60, 61],
+      ]);
+    });
+
     it('sets a region and reports the change', () => {
       const looper = newLooper();
       looper.setRegion({ from: 1, to: 3 });

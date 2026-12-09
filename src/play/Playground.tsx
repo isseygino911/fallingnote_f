@@ -21,6 +21,7 @@ import { LoopControls, LoopLayers } from './LoopBar.tsx';
 import type { Pedal } from './looper.ts';
 import { Looper } from './looper.ts';
 import { loadLoops, saveLoops } from './loopStore.ts';
+import { Mixer } from './Mixer.tsx';
 import { Songs } from './Songs.tsx';
 import { SoundSelect, soundStatus } from './SoundSelect.tsx';
 import type { MidiStatus } from './midi.ts';
@@ -123,7 +124,8 @@ export function Playground() {
   const [held, setHeld] = useState<number[]>([]);
   const [looper, setLooper] = useState<Looper | null>(null);
   const [, looperChanged] = useReducer((n: number) => n + 1, 0);
-  const [tracksOpen, setTracksOpen] = useState(false);
+  const [tracksOpen, setTracksOpen] = useState(true);
+  const [mixerOpen, setMixerOpen] = useState(false);
   const [drums, setDrums] = useState<Drums | null>(null);
   const [, drumsChanged] = useReducer((n: number) => n + 1, 0);
   const [setup, setSetup] = useState(() => loadSetup(localStorage));
@@ -331,17 +333,19 @@ export function Playground() {
 
   return (
     <>
-      <AppNav current="play" />
+      <AppNav current="play">{looper && <Songs looper={looper} pads={setup.pads} />}</AppNav>
       <div className="bar toolbar">
-        {looper && <LoopControls looper={looper} />}
         <div className="zone instrument" role="group" aria-label="Instrument">
           {looper && instruments && (
-            <SoundSelect
-              value={keyboardSound}
-              label="Keyboard sound"
-              instruments={instruments}
-              onChange={(sound) => looper.setKeyboardSound(sound)}
-            />
+            <label className="field">
+              Keyboard
+              <SoundSelect
+                value={keyboardSound}
+                label="Keyboard sound"
+                instruments={instruments}
+                onChange={(sound) => looper.setKeyboardSound(sound)}
+              />
+            </label>
           )}
           <div className="group" role="group" aria-label="Octave">
             {([-1, 1] as const).map((step) => (
@@ -351,6 +355,7 @@ export function Playground() {
                 className="toggle"
                 aria-pressed={octave === step}
                 aria-label={step < 0 ? 'Octave down' : 'Octave up'}
+                title={step < 0 ? 'Play the keyboard an octave lower' : 'Play the keyboard an octave higher'}
                 onClick={() => {
                   const next = octave === step ? 0 : step;
                   shift.octave = next;
@@ -361,67 +366,95 @@ export function Playground() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="toggle"
-            aria-pressed={sheetOpen}
-            aria-controls="sheet-panel"
-            onClick={() => {
-              sheetOpenRef.current = !sheetOpen;
-              setSheetOpen(!sheetOpen);
-              setSheetUsed(true);
-              if (sheetOpen) {
-                endTakeRef.current();
-                player?.pause();
-              }
-            }}
-          >
-            Sheet
-          </button>
-          <button type="button" className="toggle" aria-pressed={tracksOpen} onClick={() => setTracksOpen(!tracksOpen)}>
-            Tracks
-          </button>
-          <button
-            type="button"
-            className="toggle"
-            aria-pressed={drumsOpen}
-            aria-controls="drum-panel"
-            onClick={() => {
-              setDrumsOpen(!drumsOpen);
-              if (!drumsOpen) setDrumsShown(true);
-              arm(null);
-            }}
-          >
-            Drums
-          </button>
+        </div>
+        <div className="zone center">{looper && <LoopControls looper={looper} />}</div>
+        <div className="zone views">
           {!soundOn && (
             // the window listener above starts the sound; this button is where to click
             <button type="button" className="primary">
               Turn on sound
             </button>
           )}
-          <p
-            className={keyboard.ok && samples !== 'error' ? 'status-pill' : 'status-pill off'}
-            role="status"
-            title={soundOn ? `${keyboard.detail}\n${soundStatus(keyboardSound, samples)}` : keyboard.detail}
-          >
-            <span className="status-dot" aria-hidden="true" />
-            <span className="status-label">{keyboard.label}</span>
-            {soundOn && samples !== 'ready' && <span>· {soundStatus(keyboardSound, samples)}</span>}
-          </p>
+          <div className="group" role="group" aria-label="Panels">
+            <button
+              type="button"
+              className="toggle"
+              aria-pressed={tracksOpen}
+              title="Tracks: arrange what you record along the bars"
+              onClick={() => setTracksOpen(!tracksOpen)}
+            >
+              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h10M4 12h16M4 17h7" />
+              </svg>
+              Tracks
+            </button>
+            <button
+              type="button"
+              className="toggle"
+              aria-pressed={mixerOpen}
+              aria-controls="mixer-panel"
+              title="Mixer: a fader, mute and solo for every track"
+              onClick={() => setMixerOpen(!mixerOpen)}
+            >
+              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4" />
+              </svg>
+              Mixer
+            </button>
+            <button
+              type="button"
+              className="toggle"
+              aria-pressed={sheetOpen}
+              aria-controls="sheet-panel"
+              title="Sheet: what you play, written as sheet music"
+              onClick={() => {
+                sheetOpenRef.current = !sheetOpen;
+                setSheetOpen(!sheetOpen);
+                setSheetUsed(true);
+                if (sheetOpen) {
+                  endTakeRef.current();
+                  player?.pause();
+                }
+              }}
+            >
+              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10 17V5l9-2v12" />
+                <circle cx="7.5" cy="17" r="2.5" />
+                <circle cx="16.5" cy="15" r="2.5" />
+              </svg>
+              Sheet
+            </button>
+            <button
+              type="button"
+              className="toggle"
+              aria-pressed={drumsOpen}
+              aria-controls="drum-panel"
+              title="Drums: eight pads to play and record"
+              onClick={() => {
+                setDrumsOpen(!drumsOpen);
+                if (!drumsOpen) setDrumsShown(true);
+                arm(null);
+              }}
+            >
+              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+              </svg>
+              Drums
+            </button>
+          </div>
         </div>
       </div>
-      {looper && <Songs looper={looper} pads={setup.pads} />}
-      {looper &&
-        instruments &&
-        (tracksOpen ? (
-          <TrackView looper={looper} instruments={instruments} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
-        ) : (
-          <LoopLayers looper={looper} instruments={instruments} />
-        ))}
-      {/* the drums open beside the keyboard, which narrows to make room */}
+      {/* the drums open beside the tracks and the keyboard, which narrow to make room */}
       <div className="play-area">
         <div className="play-column">
+          {looper &&
+            instruments &&
+            (tracksOpen ? (
+              <TrackView looper={looper} instruments={instruments} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
+            ) : (
+              <LoopLayers looper={looper} instruments={instruments} />
+            ))}
+          {mixerOpen && looper && instruments && <Mixer looper={looper} instruments={instruments} />}
           <div className={sheetOpen ? 'sheet-slot open' : 'sheet-slot'}>
             {sheetUsed && player && (
               <SheetPanel
@@ -485,6 +518,25 @@ export function Playground() {
           )}
         </div>
       </div>
+      <footer className="status-bar">
+        <p className={keyboard.ok ? 'status' : 'status off'} role="status" title={keyboard.detail}>
+          <span className="status-dot" aria-hidden="true" />
+          <span className="status-label">{keyboard.ok ? keyboard.label : keyboard.detail}</span>
+        </p>
+        {soundOn && (
+          <p className={samples === 'error' ? 'status off' : samples === 'loading' ? 'status busy' : 'status'} role="status">
+            <span className="status-dot" aria-hidden="true" />
+            {soundStatus(keyboardSound, samples)}
+          </p>
+        )}
+        {looper && (
+          <p className="status-summary">
+            {looper.layers.length} {looper.layers.length === 1 ? 'track' : 'tracks'}
+            {looper.songEnd !== null && ` · ${looper.songEnd} ${looper.songEnd === 1 ? 'bar' : 'bars'}`} · {looper.bpm} BPM ·{' '}
+            {looper.signature}
+          </p>
+        )}
+      </footer>
     </>
   );
 }
