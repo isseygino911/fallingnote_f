@@ -1,29 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SampleState } from './piano.ts';
 import { SynthClock } from './synthClock.ts';
 
-const sampler = vi.hoisted(() => ({ onload: () => {}, triggerAttackRelease: vi.fn() }));
+const piano = vi.hoisted(() => ({
+  settle: (_state: 'ready' | 'error') => {},
+  play: vi.fn(),
+  press: vi.fn(),
+  lift: vi.fn(),
+  stopAll: vi.fn(),
+  dispose: vi.fn(),
+}));
 
 vi.mock('tone', () => ({
   start: () => Promise.resolve(),
   immediate: () => 0,
-  mtof: (pitch: number) => pitch,
-  Sampler: class {
-    triggerAttackRelease = sampler.triggerAttackRelease;
-    constructor(options: { onload: () => void }) {
-      sampler.onload = options.onload;
-    }
-    connect() {
-      return this;
-    }
-    releaseAll() {}
-    dispose() {}
-  },
-  Reverb: class {
-    ready = Promise.resolve();
-    toDestination() {
-      return this;
-    }
-    dispose() {}
+}));
+
+vi.mock('./piano.ts', () => ({
+  createPiano: (onSettled: (state: Exclude<SampleState, 'loading'>) => void) => {
+    piano.settle = onSettled;
+    return {
+      play: piano.play,
+      press: piano.press,
+      lift: piano.lift,
+      stopAll: piano.stopAll,
+      dispose: piano.dispose,
+    };
   },
 }));
 
@@ -34,9 +36,9 @@ const song = {
   pedals: [{ t: 0.5, d: 2.5 }],
 };
 
-/** Lets the reverb's ready promise settle after the samples have loaded. */
+/** The piano reports its samples loaded, and the promise callbacks it triggers settle. */
 async function samplesLoaded() {
-  sampler.onload();
+  piano.settle('ready');
   await Promise.resolve();
 }
 
@@ -44,7 +46,7 @@ describe('SynthClock', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal('window', globalThis);
-    sampler.triggerAttackRelease.mockClear();
+    piano.play.mockClear();
   });
 
   it('starts once the samples arrive when play was requested first', async () => {
@@ -55,7 +57,7 @@ describe('SynthClock', () => {
     await samplesLoaded();
     expect(clock.isPlaying()).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
-    expect(sampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+    expect(piano.play).toHaveBeenCalledTimes(1);
     clock.dispose();
   });
 
@@ -65,7 +67,7 @@ describe('SynthClock', () => {
     clock.play();
     await samplesLoaded();
 
-    expect(sampler.triggerAttackRelease).toHaveBeenCalledWith(60, 6, 0, 0.8);
+    expect(piano.play).toHaveBeenCalledWith(60, 0.8, 6, 0);
     clock.dispose();
   });
 
@@ -79,7 +81,7 @@ describe('SynthClock', () => {
     await samplesLoaded();
     expect(clock.isPlaying()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
-    expect(sampler.triggerAttackRelease).not.toHaveBeenCalled();
+    expect(piano.play).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

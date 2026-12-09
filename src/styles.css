@@ -37,7 +37,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font:
+    15px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
 }
@@ -793,6 +797,55 @@ button.toggle[aria-pressed='true'] {
   background: var(--accent-ink);
 }
 
+/* a row: the name to save under, then the saved songs */
+.songs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.songs > form,
+.songs li {
+  display: flex;
+  gap: 4px;
+}
+
+.songs > form > input {
+  width: 12em;
+}
+
+.songs > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.songs li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.songs li > button {
+  border: 0;
+  background: none;
+}
+
+.songs li[aria-current='true'] {
+  border-color: var(--accent);
+}
+
+.songs > p {
+  margin: 0;
+  color: var(--muted);
+}
+
 .layers {
   display: flex;
   flex-wrap: wrap;
@@ -846,7 +899,7 @@ button.toggle[aria-pressed='true'] {
 /* ---------- tracks: the loop layers as DAW-style rows ---------- */
 
 .tracks {
-  --head: 300px;
+  --head: 580px;
   position: relative;
   max-height: 45%;
   overflow-y: auto;
@@ -907,6 +960,38 @@ button.toggle[aria-pressed='true'] {
 
 .track.drum-loop.playing .layer-play {
   color: var(--drum);
+}
+
+/* a short slider: how loud a layer plays */
+.layer-volume {
+  width: 56px;
+  margin: 0 4px;
+  accent-color: var(--accent);
+}
+
+/* − 8 + : the octave a layer plays in */
+.octave-step {
+  display: flex;
+  align-items: center;
+}
+
+.octave-step > button {
+  min-width: 22px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+}
+
+.octave-step > output {
+  min-width: 2.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.octave-step > output.shifted {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .track-head > button.toggle[aria-pressed='true'] {
@@ -1606,7 +1691,9 @@ button.toggle[aria-pressed='true'] {
 
 .pad kbd,
 .key {
-  font: 600 12px system-ui, sans-serif;
+  font:
+    600 12px system-ui,
+    sans-serif;
 }
 
 .pad kbd {
@@ -1745,8 +1832,7 @@ button.toggle[aria-pressed='true'] {
   flex-direction: column;
   align-items: center;
   min-height: 0;
-  padding: 0 max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
+  padding: 0 max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .loader {
@@ -1813,8 +1899,7 @@ button.toggle[aria-pressed='true'] {
   overflow-y: auto;
   /* a scrollbar that appears with the pages must not narrow them and force a second layout */
   scrollbar-gutter: stable;
-  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
-    max(12px, env(safe-area-inset-left));
+  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 
 @media (prefers-reduced-motion: no-preference) {

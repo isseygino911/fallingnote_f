@@ -70,13 +70,14 @@ export function bake(takes: Take[], from: number, to: number, barTicks: number, 
   const notes: LoopNote[] = [];
   for (const take of takes) {
     if (take.start < from - early || take.start >= to) continue;
-    const at = Math.max(0, take.start - from);
+    // the clock's ticks are fractional; notes keep whole ones
+    const at = Math.max(0, Math.round(take.start - from));
     const snapped = grid ? Math.round(at / grid) * grid : at;
     const tick = snapped >= length ? 0 : snapped;
     const sounded = Math.min(take.end ?? to, to) - Math.max(take.start, from);
     notes.push({
       tick,
-      duration: Math.max(1, Math.min(sounded, length - tick)),
+      duration: Math.max(1, Math.min(Math.round(sounded), length - tick)),
       pitch: take.pitch,
       drum: take.drum,
       velocity: take.velocity,
@@ -89,3 +90,9 @@ export function bake(takes: Take[], from: number, to: number, barTicks: number, 
 
 /** The first bar line after `tick`. */
 export const nextBar = (tick: number, barTicks: number) => (Math.floor(tick / barTicks) + 1) * barTicks;
+
+/**
+ * How long `note` rings with the sustain pedal down: to the next bar line, where
+ * the pedal lifts, and never shorter than written.
+ */
+export const pedalled = (note: LoopNote, barTicks: number) => Math.max(note.duration, nextBar(note.tick, barTicks) - note.tick);

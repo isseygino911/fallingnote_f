@@ -1,10 +1,12 @@
 import * as Tone from 'tone';
 import type { SavedLoops } from './loopStore.ts';
 import type { Baked, LoopNote, Meter, Quantize, Take, TimeSignature } from './loops.ts';
-import { bake, gridTicks, meter, nextBar } from './loops.ts';
+import { bake, gridTicks, meter, nextBar, pedalled } from './loops.ts';
 
 export const MIN_BPM = 40;
 export const MAX_BPM = 240;
+/** How many octaves a layer can be played up or down. */
+export const MAX_OCTAVE = 2;
 
 export interface Layer {
   id: number;
@@ -19,8 +21,16 @@ export interface Layer {
   solo: boolean;
   /** the source tick its first pass begins at, a bar line; the clip starts here */
   from: number;
-  /** the source bar its clip ends before; null to run to the song's end */
+  /** the source bar its clip ends before; null for one pass, or to the song's end when it repeats */
   end: number | null;
+  /** goes round again and again to the song's end, rather than playing once */
+  repeat: boolean;
+  /** played this many octaves up (positive) or down (negative), up to MAX_OCTAVE; 0 as written */
+  octave: number;
+  /** 0–1, how loud it plays */
+  volume: number;
+  /** the sustain pedal is down: each note rings on to the next bar line */
+  pedal: boolean;
 }
 
 /** Bars from `from` up to, not including, `to`. */
@@ -50,7 +60,17 @@ export interface Beat {
 }
 
 /** Sounds and shows one loop note `seconds` long at audio-context `time`. */
-export type PlayNote = (note: LoopNote, seconds: number, time: number) => void;
+/** How a note held by the sustain pedal sounds: `rings` seconds, then dying away over `fade`. */
+export interface Pedal {
+  rings: number;
+  fade: number;
+}
+
+/** `seconds`: how long the key is held, as written; with `pedal`, the note sounds on past that. */
+export type PlayNote = (note: LoopNote, seconds: number, time: number, pedal?: Pedal) => void;
+
+/** Seconds a note fades over once the sustain pedal lifts: a long tail into the next bar. */
+export const PEDAL_FADE = 3;
 
 /**
  * Loop layers on Tone's transport: a tempo grid with a metronome, recording
@@ -61,9 +81,11 @@ export type PlayNote = (note: LoopNote, seconds: number, time: number) => void;
  * here). A *source* bar is one of the loops' endless repeats; cutting a bar from
  * the timeline drops one source bar, so later ones come a bar sooner.
  *
- * Each layer is a clip on the timeline. The song ends where the last clip does
- * (an untrimmed clip counts one pass), and Play goes round from the start bar
- * to that end, or round the loop region when one is set.
+ * Each layer is a clip on the timeline: one pass, or with repeat on, round and
+ * round to the song's end. The song ends where the last clip does (a clip that
+ * repeats counts one pass), and Play runs once from the start bar to that end
+ * and stops, or goes round the loop region when one is set. A layer that
+ * repeats with no trim keeps Play going past the end, on its own.
  */
 export class Looper {
   bpm = 90;
@@ -159,6 +181,11 @@ export class Looper {
     const step = this.step;
     const heard = this.position(Math.round(this.transport.getTicksAtTime(time)), true);
     if (heard < 0) return;
+    if (this.pastSongEnd(heard)) {
+      this.transport.stop(time);
+      Tone.getDraw().schedule(() => this.stopAll(), time);
+      return;
+    }
     const source = this.sourceBar(Math.floor(heard / barTicks));
     const into = heard % barTicks;
     for (const layer of this.layers) {
@@ -167,7 +194,9 @@ export class Looper {
       const at = loopBar * barTicks + into;
       for (const note of layer.notes) {
         if (note.tick >= at && note.tick < at + step) {
-          this.playNote(note, this.seconds(note.duration), time + this.seconds(note.tick - at));
+          const pedal =
+            layer.pedal && !note.drum ? { rings: this.seconds(pedalled(note, barTicks)), fade: PEDAL_FADE } : undefined;
+          this.playNote(this.heard(layer, note), this.seconds(note.duration), time + this.seconds(note.tick - at), pedal);
         }
       }
     }
@@ -180,7 +209,7 @@ export class Looper {
 
   /**
    * Where on the timeline transport tick `tick` falls, in ticks from bar 1.
-   * With `wrap`, a bar line past the loop's end goes back to its start: never
+   * With `wrap`, a bar line past the loop region's end goes back to its start: never
    * while counting in or recording, so a recording can run past the end.
    */
   private position(tick: number, wrap: boolean) {
@@ -188,10 +217,22 @@ export class Looper {
     for (const a of this.anchors) if (a.tick <= tick) anchor = a;
     const pos = anchor.pos + tick - anchor.tick;
     const { barTicks } = this.meter;
-    const loop = this.loop;
+    const loop = this.region;
     if (!wrap || !loop || this.recording !== 'off' || pos < loop.to * barTicks || pos % barTicks) return pos;
     this.anchors = [...this.anchors.slice(-7), { tick, pos: loop.from * barTicks }];
     return loop.from * barTicks;
+  }
+
+  /**
+   * Whether loops playing with no region set have reached the song's end, where Play stops.
+   * Never while recording, or while a playing layer repeats with no trim: it goes on alone.
+   */
+  private pastSongEnd(pos: number) {
+    const end = this.songEnd;
+    if (this.region || end === null || this.recording !== 'off') return false;
+    const playing = this.layers.filter((layer) => layer.playing);
+    if (!playing.length || playing.some((layer) => layer.repeat && layer.end === null)) return false;
+    return pos >= end * this.meter.barTicks;
   }
 
   /** Starts the timeline at `pos`, in ticks from bar 1. */
@@ -211,10 +252,10 @@ export class Looper {
   get songEnd() {
     if (!this.layers.length) return null;
     const barTicks = this.meter.barTicks;
-    return this.timelineBar(Math.max(...this.layers.map((l) => l.end ?? l.from / barTicks + l.bars)));
+    return this.timelineBar(Math.max(...this.layers.map((l) => this.clipEnd(l) ?? l.from / barTicks + l.bars)));
   }
 
-  /** The bars Play goes round: the region, or the start bar to the song's end. */
+  /** The bars Play covers: round the region, or once from the start bar to the song's end. */
   get loop(): Span | null {
     if (this.region) return this.region;
     const end = this.songEnd;
@@ -228,10 +269,18 @@ export class Looper {
     return source;
   }
 
+  /** The source bar a layer's clip ends before: where it is trimmed or its one pass ends; null when it repeats on. */
+  clipEnd(layer: Layer) {
+    const pass = layer.from / this.meter.barTicks + layer.bars;
+    if (layer.repeat) return layer.end;
+    return layer.end === null ? pass : Math.min(layer.end, pass);
+  }
+
   /** Which of the layer's bars (from 0) plays in source bar `source`; null outside its clip. */
   loopBar(layer: Layer, source: number) {
     const first = layer.from / this.meter.barTicks;
-    if (source < first || (layer.end !== null && source >= layer.end)) return null;
+    const end = this.clipEnd(layer);
+    if (source < first || (end !== null && source >= end)) return null;
     return (source - first) % layer.bars;
   }
 
@@ -266,7 +315,7 @@ export class Looper {
     this.onChange();
   }
 
-  /** Ends a layer's clip before timeline bar `end`, at least one bar in; null runs it to the song's end. */
+  /** Ends a layer's clip before timeline bar `end`, at least one bar in; null leaves it untrimmed. */
   setClipEnd(id: number, end: number | null) {
     const layer = this.layers.find((l) => l.id === id);
     if (!layer) return;
@@ -396,12 +445,13 @@ export class Looper {
   /**
    * Records after a whole bar counted down when count-in is on: from the start
    * bar, or while loops play, from the bar line after next. With it off, from
-   * the start bar or the next bar line.
+   * the start bar or the next bar line. Every layer plays along.
    */
   record() {
     if (this.recording !== 'off') return;
     const { barTicks } = this.meter;
     this.takes = [];
+    for (const layer of this.layers) layer.playing = true;
     if (this.running) {
       // the next bar line may be a beat away; the one after leaves a whole bar to count
       this.recordFrom = nextBar(this.transport.ticks, barTicks) + (this.countIn ? barTicks : 0);
@@ -445,9 +495,8 @@ export class Looper {
 
   /**
    * Ends the recording; during the count-in it is a cancel. What was played
-   * becomes a layer of whole bars, playing from now on. Its clip reaches back
-   * to bar 1 in step with where it was played, so layers recorded over each
-   * other all sound every time round.
+   * becomes a layer of whole bars, playing from now on, its clip one pass
+   * where it was played.
    */
   done() {
     if (this.recording === 'off') return;
@@ -457,7 +506,7 @@ export class Looper {
     this.endRecording();
     if (baked) {
       const recorded = this.sourceBar(Math.floor(this.position(this.recordFrom, false) / barTicks));
-      this.addLayer(baked, { from: (recorded % baked.bars) * barTicks, playing: true });
+      this.addLayer(baked, { from: recorded * barTicks, playing: true });
     }
     this.onChange();
   }
@@ -472,7 +521,9 @@ export class Looper {
   /** A new layer, stopped and from bar 1 unless `saved` says otherwise. */
   private addLayer(
     { bars, notes }: Baked,
-    saved?: Partial<Pick<Layer, 'name' | 'muted' | 'solo' | 'from' | 'end' | 'playing'>>,
+    saved?: Partial<
+      Pick<Layer, 'name' | 'muted' | 'solo' | 'from' | 'end' | 'repeat' | 'octave' | 'volume' | 'pedal' | 'playing'>
+    >,
   ): Layer {
     const id = ++this.lastId;
     const drums = notes.every((note) => note.drum);
@@ -484,6 +535,10 @@ export class Looper {
       playing: false,
       from: 0,
       end: null,
+      repeat: false,
+      octave: 0,
+      volume: 1,
+      pedal: false,
       ...saved,
       bars,
       drums,
@@ -499,6 +554,38 @@ export class Looper {
       layer.bars = bars;
       layer.notes = notes;
     });
+  }
+
+  /** A layer's note as it sounds: moved by the layer's octave (drum hits stay) and played at its volume. */
+  heard(layer: Layer, note: LoopNote): LoopNote {
+    const pitch = note.drum ? note.pitch : note.pitch + 12 * layer.octave;
+    const velocity = note.velocity * layer.volume;
+    return pitch === note.pitch && velocity === note.velocity ? note : { ...note, pitch, velocity };
+  }
+
+  /** Plays a layer an octave lower (-1) or higher (1), no further than MAX_OCTAVE either way. */
+  shiftOctave(id: number, step: -1 | 1) {
+    this.change(id, (layer) => (layer.octave = Math.max(-MAX_OCTAVE, Math.min(MAX_OCTAVE, layer.octave + step))));
+  }
+
+  /** How loud a layer plays, 0–1. */
+  setVolume(id: number, volume: number) {
+    this.change(id, (layer) => (layer.volume = Math.max(0, Math.min(1, volume))));
+  }
+
+  /**
+   * Repeats a layer to the song's end, or plays it once. Turning it on drops a
+   * trim inside the first pass, which would leave nothing to repeat.
+   */
+  toggleRepeat(id: number) {
+    this.change(id, (layer) => {
+      layer.repeat = !layer.repeat;
+      if (layer.repeat && layer.end !== null && layer.end <= layer.from / this.meter.barTicks + layer.bars) layer.end = null;
+    });
+  }
+
+  togglePedal(id: number) {
+    this.change(id, (layer) => (layer.pedal = !layer.pedal));
   }
 
   /** Sounds a note now, as the piano roll places it; heard even on a muted layer. */
@@ -535,7 +622,19 @@ export class Looper {
       cuts: this.cuts,
       startBar: this.startBar,
       region: this.region,
-      layers: this.layers.map(({ name, bars, notes, muted, solo, from, end }) => ({ name, bars, notes, muted, solo, from, end })),
+      layers: this.layers.map(({ name, bars, notes, muted, solo, from, end, repeat, octave, volume, pedal }) => ({
+        name,
+        bars,
+        notes,
+        muted,
+        solo,
+        from,
+        end,
+        repeat,
+        octave,
+        volume,
+        pedal,
+      })),
     };
   }
 

@@ -18,8 +18,10 @@ import type { Player } from './liveNotes.ts';
 import { LiveNotes } from './liveNotes.ts';
 import { LiveTake } from './liveTake.ts';
 import { LoopControls, LoopLayers } from './LoopBar.tsx';
+import type { Pedal } from './looper.ts';
 import { Looper } from './looper.ts';
 import { loadLoops, saveLoops } from './loopStore.ts';
+import { Songs } from './Songs.tsx';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
@@ -46,7 +48,6 @@ const SHEET_VELOCITY = 0.7;
 const KEEP = 3;
 
 const seconds = () => performance.now() / 1000;
-const frequency = (pitch: number) => Tone.mtof(pitch as Tone.Unit.MidiNote);
 
 /** The keyboard's status: a short label for the toolbar, the full sentence for its tooltip. */
 function midiStatus(status: MidiStatus): { ok: boolean; label: string; detail: string } {
@@ -160,26 +161,25 @@ export function Playground() {
   }, [setup, drums]);
 
   useEffect(() => {
-    let ready = false;
-    const piano = createPiano((state) => {
-      ready = state === 'ready';
-      setSamples(state);
-    });
+    const piano = createPiano(setSamples);
     const drums = new Drums(drumsChanged);
     setDrums(drums);
     const flash = (pad: number) => setHits((counts) => counts.map((n, i) => (i === pad ? n + 1 : n)));
-    /** Sounds a loop or sheet note at audio-clock `time` and shows it rising when it is heard. */
-    const sound = (pitch: number, velocity: number, length: number, time: number, by: Player) => {
+    /**
+     * Sounds a loop or sheet note at audio-clock `time` and shows it rising when it is heard,
+     * as long as its key is held; a pedal rings it on without drawing it longer.
+     */
+    const sound = (pitch: number, velocity: number, length: number, time: number, by: Player, pedal?: Pedal) => {
       const draw = Tone.getDraw();
-      if (ready) piano.sampler.triggerAttackRelease(frequency(pitch), length, time, velocity);
+      piano.play(pitch, velocity, pedal?.rings ?? length, time, pedal?.fade);
       draw.schedule(() => notes.press(pitch, velocity, seconds(), by), time);
       draw.schedule(() => notes.release(pitch, seconds(), by), time + length);
     };
     // the looper changes on every beat; it is saved only when what is kept has changed
     let saved = '';
     const looper = new Looper(
-      (note, length, time) => {
-        if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop');
+      (note, length, time, pedal) => {
+        if (!note.drum) return sound(note.pitch, note.velocity, length, time, 'loop', pedal);
         drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
         Tone.getDraw().schedule(() => flash(note.pitch), time);
       },
@@ -199,7 +199,7 @@ export function Playground() {
       () => history.present,
       () => Tone.now(),
       (pitch, length, time) => sound(pitch, SHEET_VELOCITY, length, time, 'sheet'),
-      () => piano.sampler.releaseAll(),
+      () => piano.stopAll(),
       sheetChanged,
     );
     setPlayer(player);
@@ -227,7 +227,7 @@ export function Playground() {
     const dampers = new Dampers();
     const stop = (pitch: number) => {
       looper.noteOff(pitch);
-      if (ready) piano.sampler.triggerRelease(frequency(pitch), Tone.immediate());
+      piano.lift(pitch);
     };
     const unlisten = listenToMidi((event, now) => {
       if (event.kind !== 'pedal') {
@@ -251,7 +251,9 @@ export function Playground() {
           if (!take.running) {
             const sheet = history.present;
             // only the time is taken: the notes go on whatever the sheet holds when each key comes up
-            takeSheet = sheet.notes.length ? { bpm: sheet.bpm, signature: sheet.signature } : { bpm: looper.bpm, signature: looper.signature };
+            takeSheet = sheet.notes.length
+              ? { bpm: sheet.bpm, signature: sheet.signature }
+              : { bpm: looper.bpm, signature: looper.signature };
             // with no loops to keep in step with, the metronome takes the sheet's time
             if (!looper.signatureLocked) {
               looper.setBpm(takeSheet.bpm);
@@ -261,14 +263,20 @@ export function Playground() {
             const inStep = takeSheet.bpm === looper.bpm && takeSheet.signature === looper.signature;
             // a click to play along to, with this key on beat 1
             if (inStep && looper.metronome) looper.startClick();
-            take.start(now, { bpm: takeSheet.bpm, beat: beatLength(takeSheet.signature), bar: barLength(takeSheet.signature), startAt: nextTakeStart(sheet), intoBar: inStep ? looper.secondsIntoBar() : 0 });
+            take.start(now, {
+              bpm: takeSheet.bpm,
+              beat: beatLength(takeSheet.signature),
+              bar: barLength(takeSheet.signature),
+              startAt: nextTakeStart(sheet),
+              intoBar: inStep ? looper.secondsIntoBar() : 0,
+            });
           }
           take.press(pitch, now);
           sheetChanged();
         }
         dampers.press(pitch);
         looper.noteOn(pitch, event.velocity);
-        if (ready) piano.sampler.triggerAttack(frequency(pitch), Tone.immediate(), event.velocity);
+        piano.press(pitch, event.velocity);
       } else if (event.kind === 'off') {
         const pitch = shift.release(event.pitch);
         if (pitch === null) return;
@@ -363,12 +371,7 @@ export function Playground() {
           >
             Sheet
           </button>
-          <button
-            type="button"
-            className="toggle"
-            aria-pressed={tracksOpen}
-            onClick={() => setTracksOpen(!tracksOpen)}
-          >
+          <button type="button" className="toggle" aria-pressed={tracksOpen} onClick={() => setTracksOpen(!tracksOpen)}>
             Tracks
           </button>
           <button
@@ -401,6 +404,7 @@ export function Playground() {
           </p>
         </div>
       </div>
+      {looper && <Songs looper={looper} />}
       {looper &&
         (tracksOpen ? (
           <TrackView looper={looper} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />

@@ -144,7 +144,7 @@ export function PianoRoll({
       mode = 'resize';
       setDraft(base);
       apply(base);
-      looper.preview(base.notes[index]);
+      looper.preview(looper.heard(layer, base.notes[index]));
     }
     setSelected(index);
     e.currentTarget.closest('section')?.focus();
@@ -164,7 +164,7 @@ export function PianoRoll({
       const ticks = ((e.clientX - d.x) / svg.current!.getBoundingClientRect().width) * length;
       const rowsMoved = Math.round((e.clientY - d.y) / ROW);
       next = moveNote(d.base, d.index, snap(note.tick + ticks, grid), note.pitch - rowsMoved, barTicks);
-      if (next.notes[d.index].pitch !== d.next.notes[d.index].pitch) looper.preview(next.notes[d.index]);
+      if (next.notes[d.index].pitch !== d.next.notes[d.index].pitch) looper.preview(looper.heard(layer, next.notes[d.index]));
     }
     d.next = next;
     setDraft(next);
@@ -235,7 +235,7 @@ export function PianoRoll({
         <ol className="roll-keys" aria-hidden="true">
           {rows.map((pitch) => (
             <li key={pitch} className={!layer.drums && isBlack(pitch) ? 'black' : undefined}>
-              {layer.drums ? pads[pitch] : noteName(pitch)}
+              {layer.drums ? pads[pitch] : noteName(pitch + 12 * layer.octave)}
             </li>
           ))}
         </ol>

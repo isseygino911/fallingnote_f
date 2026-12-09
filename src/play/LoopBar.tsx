@@ -89,6 +89,24 @@ export function LayerDelete({ looper, layer }: { looper: Looper; layer: Layer })
   );
 }
 
+/** How loud the layer plays, 0–100%. */
+export function LayerVolume({ looper, layer }: { looper: Looper; layer: Layer }) {
+  const percent = Math.round(layer.volume * 100);
+  return (
+    <input
+      type="range"
+      className="layer-volume"
+      min={0}
+      max={100}
+      step={5}
+      value={percent}
+      aria-label={`${layer.name} volume`}
+      title={`Volume ${percent}%`}
+      onChange={(e) => looper.setVolume(layer.id, Number(e.target.value) / 100)}
+    />
+  );
+}
+
 export const layerClass = (base: string, layer: Layer) =>
   [base, layer.playing && 'playing', layer.drums && 'drum-loop'].filter(Boolean).join(' ');
 
@@ -97,6 +115,7 @@ function LayerChip({ looper, layer }: { looper: Looper; layer: Layer }) {
     <li className={layerClass('layer', layer)}>
       <LayerPlay looper={looper} layer={layer} />
       <LayerName looper={looper} layer={layer} />
+      <LayerVolume looper={looper} layer={layer} />
       <LayerDelete looper={looper} layer={layer} />
     </li>
   );
@@ -172,12 +191,7 @@ export function LoopControls({ looper }: { looper: Looper }) {
         >
           Metronome
         </button>
-        <button
-          type="button"
-          className="toggle"
-          aria-pressed={looper.countIn}
-          onClick={() => looper.setCountIn(!looper.countIn)}
-        >
+        <button type="button" className="toggle" aria-pressed={looper.countIn} onClick={() => looper.setCountIn(!looper.countIn)}>
           Count-in
         </button>
       </div>

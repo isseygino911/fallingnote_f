@@ -123,7 +123,7 @@ export class SynthClock implements Clock {
   private halt() {
     window.clearInterval(this.timer);
     this.timer = undefined;
-    this.piano.sampler.releaseAll();
+    this.piano.stopAll();
   }
 
   /** Restarts timing and scheduling from `position`, silencing what was queued. */
@@ -131,7 +131,7 @@ export class SynthClock implements Clock {
     this.position = position;
     this.anchorTime = Tone.immediate();
     this.cursor = firstNoteAtOrAfter(this.notes, position);
-    if (this.running) this.piano.sampler.releaseAll();
+    if (this.running) this.piano.stopAll();
   }
 
   private tick = () => {
@@ -156,12 +156,7 @@ export class SynthClock implements Clock {
       const pitch = note.p + this.offset;
       if (!onKeyboard(pitch)) continue;
       const when = this.anchorTime + (note.t - this.position) / this.speed;
-      this.piano.sampler.triggerAttackRelease(
-        Tone.mtof(pitch as Tone.Unit.MidiNote),
-        this.sounding[index] / this.speed,
-        Math.max(when, Tone.immediate()),
-        note.v,
-      );
+      this.piano.play(pitch, note.v, this.sounding[index] / this.speed, Math.max(when, Tone.immediate()));
     }
   };
 }

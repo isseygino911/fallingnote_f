@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bake, gridTicks, meter, nextBar, type Take } from './loops.ts';
+import { bake, gridTicks, meter, nextBar, pedalled, type LoopNote, type Take } from './loops.ts';
 
 const PPQ = 192;
 const BAR = 768;
@@ -101,6 +101,15 @@ describe('bake', () => {
       expect(bakeAt([take(FROM + 50)], FROM + BAR, 0)?.notes[0].tick).toBe(50);
     });
 
+    it('is rounded to a whole tick with no grid', () => {
+      const baked = bakeAt([take(FROM + 50.25, null, 60), take(FROM + 80.75, null, 62)], FROM + BAR, 0);
+      expect(baked?.notes.map((n) => n.tick)).toEqual([50, 81]);
+    });
+
+    it('is a whole tick for a take a fraction before `from`', () => {
+      expect(bakeAt([take(FROM - 0.25)], FROM + BAR, 0)?.notes[0].tick).toBe(0);
+    });
+
     it('snaps up to the nearest grid line', () => {
       const baked = bakeAt([take(FROM + 50), take(FROM + 150)], FROM + BAR, 96);
       expect(baked?.notes.map((n) => n.tick)).toEqual([96, 192]);
@@ -145,6 +154,21 @@ describe('bake', () => {
       const hit = take(FROM + 100, FROM + 100, 3, 0.9, true);
       expect(bakeAt([hit], FROM + BAR)?.notes[0]).toMatchObject({ tick: 100, duration: 1 });
     });
+
+    it('is a whole tick when the note starts and ends on fractions of one, with no grid', () => {
+      const note = bakeAt([take(FROM + 10.25, FROM + 100.5)], FROM + BAR, 0)?.notes[0];
+      expect(note).toMatchObject({ tick: 10, duration: 90 });
+    });
+
+    it('is still at least 1 when a piano note lasts a fraction of a tick', () => {
+      const note = bakeAt([take(FROM + 10.25, FROM + 10.5)], FROM + BAR, 0)?.notes[0];
+      expect(note?.duration).toBe(1);
+    });
+
+    it('is a whole tick for a note still sounding at a fractional `to`', () => {
+      const note = bakeAt([take(FROM + 10)], FROM + 200.5)?.notes[0];
+      expect(Number.isInteger(note?.duration)).toBe(true);
+    });
   });
 
   it('sorts the notes by tick', () => {
@@ -170,5 +194,36 @@ describe('bake', () => {
     const baked = bake(takes, 768, 1500, BAR, 96, PPQ);
     expect(baked?.bars).toBe(1);
     expect(baked?.notes.map((n) => n.tick)).toEqual([0, 192, 384, 576]);
+  });
+});
+
+describe('pedalled', () => {
+  /** a note one tick long unless it says otherwise, so only the way to the bar line decides */
+  const piano = (tick: number, duration = 1): LoopNote => ({ tick, duration, pitch: 60, drum: false, velocity: 1 });
+
+  it.each([
+    [96, 672],
+    [800, 736],
+    [767, 1],
+    [1535, 1],
+  ])('rings a note at tick %i for %i ticks, to the next bar line', (tick, expected) => {
+    expect(pedalled(piano(tick), BAR)).toBe(expected);
+  });
+
+  it('rings a note on a bar line for the whole bar, since the pedal lifts at the bar line after it', () => {
+    expect(pedalled(piano(0), BAR)).toBe(BAR);
+    expect(pedalled(piano(768), BAR)).toBe(BAR);
+  });
+
+  it('keeps a written duration longer than the way to the bar line', () => {
+    expect(pedalled(piano(700, 500), BAR)).toBe(500);
+  });
+
+  it('is never shorter than written, even for a note that ends exactly at the bar line', () => {
+    expect(pedalled(piano(96, 672), BAR)).toBe(672);
+  });
+
+  it('counts bars of the given length', () => {
+    expect(pedalled(piano(100), 576)).toBe(476);
   });
 });

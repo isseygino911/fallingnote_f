@@ -1,10 +1,11 @@
 import type { Span } from './looper.ts';
-import { MAX_BPM, MIN_BPM } from './looper.ts';
+import { MAX_BPM, MAX_OCTAVE, MIN_BPM } from './looper.ts';
 import type { LoopNote, Quantize, TimeSignature } from './loops.ts';
 import { QUANTIZE, TIME_SIGNATURES } from './loops.ts';
 import { whole } from './sheetStore.ts';
 
 const STORAGE_KEY = 'tonika.loops';
+const SONGS_KEY = 'tonika.songs';
 
 export interface SavedLayer {
   name: string;
@@ -14,8 +15,16 @@ export interface SavedLayer {
   solo: boolean;
   /** the source tick its first pass begins at */
   from: number;
-  /** the source bar its clip ends before; null to run to the song's end */
+  /** the source bar its clip ends before; null when untrimmed */
   end: number | null;
+  /** goes round to the song's end rather than playing once */
+  repeat: boolean;
+  /** played this many octaves up (positive) or down (negative); 0 as written */
+  octave: number;
+  /** 0–1 */
+  volume: number;
+  /** the sustain pedal is down */
+  pedal: boolean;
 }
 
 /** The loops and the beat they keep, as kept across reloads. */
@@ -31,6 +40,12 @@ export interface SavedLoops {
   layers: SavedLayer[];
 }
 
+/** Loops saved under a name, to open again later. */
+export interface SavedSong {
+  name: string;
+  loops: SavedLoops;
+}
+
 export const EMPTY_LOOPS: SavedLoops = {
   bpm: 90,
   signature: '4/4',
@@ -43,7 +58,8 @@ export const EMPTY_LOOPS: SavedLoops = {
 
 /** What loops saved before cuts and clips were kept lack. */
 const OLDER = { cuts: [], startBar: 0, region: null };
-const OLDER_LAYER = { from: 0, end: null };
+// loops once all went round to the song's end
+const OLDER_LAYER = { from: 0, end: null, repeat: true, octave: 0, volume: 1, pedal: false };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -75,7 +91,13 @@ const isLayer = (value: unknown): value is SavedLayer => {
     typeof layer.muted === 'boolean' &&
     typeof layer.solo === 'boolean' &&
     whole(layer.from, 0) &&
-    (layer.end === null || whole(layer.end, 1))
+    (layer.end === null || whole(layer.end, 1)) &&
+    typeof layer.repeat === 'boolean' &&
+    whole(layer.octave, -MAX_OCTAVE, MAX_OCTAVE) &&
+    typeof layer.volume === 'number' &&
+    layer.volume >= 0 &&
+    layer.volume <= 1 &&
+    typeof layer.pedal === 'boolean'
   );
 };
 
@@ -97,22 +119,70 @@ const isLoops = (value: unknown): value is SavedLoops => {
   );
 };
 
-/** The loops saved in `storage`; none when there are none or they are not loops. */
-export function loadLoops(storage: Storage): SavedLoops {
-  try {
-    const saved: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null');
-    // older saves lack what came later; fill it in
-    if (isObject(saved)) {
-      for (const [key, value] of Object.entries(OLDER)) if (!(key in saved)) saved[key] = value;
-      if (Array.isArray(saved.layers))
-        for (const layer of saved.layers) if (isObject(layer)) Object.assign(layer, { ...OLDER_LAYER, ...layer });
-    }
-    return isLoops(saved) ? saved : EMPTY_LOOPS;
-  } catch {
-    return EMPTY_LOOPS;
+/** `saved` as loops, older saves filled in; null when it is not loops. */
+function asLoops(saved: unknown): SavedLoops | null {
+  // older saves lack what came later; fill it in
+  if (isObject(saved)) {
+    for (const [key, value] of Object.entries(OLDER)) if (!(key in saved)) saved[key] = value;
+    if (Array.isArray(saved.layers))
+      for (const layer of saved.layers) {
+        if (!isObject(layer)) continue;
+        Object.assign(layer, { ...OLDER_LAYER, ...layer });
+        // recordings once kept the clock's fractional ticks
+        if (Array.isArray(layer.notes)) for (const note of layer.notes) if (isObject(note)) wholeTicks(note);
+      }
   }
+  return isLoops(saved) ? saved : null;
 }
+
+function wholeTicks(note: Record<string, unknown>) {
+  if (typeof note.tick === 'number') note.tick = Math.round(note.tick);
+  if (typeof note.duration === 'number') note.duration = Math.round(note.duration);
+}
+
+const read = (storage: Storage, key: string): unknown => {
+  try {
+    return JSON.parse(storage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+};
+
+/** The loops saved in `storage`; none when there are none or they are not loops. */
+export const loadLoops = (storage: Storage): SavedLoops => asLoops(read(storage, STORAGE_KEY)) ?? EMPTY_LOOPS;
 
 export function saveLoops(storage: Storage, loops: SavedLoops) {
   storage.setItem(STORAGE_KEY, JSON.stringify(loops));
+}
+
+/** The songs saved in `storage`, by name; any that are not songs are left out. */
+export function loadSongs(storage: Storage): SavedSong[] {
+  const saved = read(storage, SONGS_KEY);
+  if (!Array.isArray(saved)) return [];
+  return saved.flatMap((song: unknown) => {
+    if (!isObject(song) || typeof song.name !== 'string' || !song.name.trim()) return [];
+    const loops = asLoops(song.loops);
+    return loops ? [{ name: song.name, loops }] : [];
+  });
+}
+
+/** Saves `loops` as the song `name`, in place of one of that name; returns the songs now saved. */
+export function saveSong(storage: Storage, name: string, loops: SavedLoops): SavedSong[] {
+  const songs = loadSongs(storage).filter((song) => song.name !== name);
+  return writeSongs(
+    storage,
+    [...songs, { name, loops }].sort((a, b) => a.name.localeCompare(b.name)),
+  );
+}
+
+/** Deletes the song `name`; returns the songs left. */
+export const deleteSong = (storage: Storage, name: string): SavedSong[] =>
+  writeSongs(
+    storage,
+    loadSongs(storage).filter((song) => song.name !== name),
+  );
+
+function writeSongs(storage: Storage, songs: SavedSong[]) {
+  storage.setItem(SONGS_KEY, JSON.stringify(songs));
+  return songs;
 }

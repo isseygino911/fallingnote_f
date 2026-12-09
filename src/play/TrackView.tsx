@@ -1,8 +1,9 @@
 import type { CSSProperties, PointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { PAD_COUNT } from './drumKits.ts';
-import { LayerDelete, LayerName, LayerPlay, layerClass } from './LoopBar.tsx';
+import { LayerDelete, LayerName, LayerPlay, LayerVolume, layerClass } from './LoopBar.tsx';
 import type { Layer, Looper } from './looper.ts';
+import { MAX_OCTAVE } from './looper.ts';
 import { PianoRoll } from './PianoRoll.tsx';
 
 /** Bars shown at once; the view turns to the next page when the playhead reaches its end. */
@@ -80,8 +81,11 @@ function LaneControl({
 }) {
   const [drag, setDrag] = useState<ClipDrag | null>(null);
   const songEnd = looper.songEnd;
-  // where the clip ends on the timeline: where it is trimmed, or the song's end
-  const clipEnd = layer.end !== null ? looper.timelineBar(layer.end) : songEnd;
+  // where the clip ends on the timeline: trimmed, after one pass, or, when it repeats with no trim, on and
+  // on past the song's end, its edge there to drag in
+  const own = looper.clipEnd(layer);
+  const endless = own === null;
+  const clipEnd = endless ? songEnd : looper.timelineBar(own);
   const barAt = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return { box, bar: ((e.clientX - box.left) / box.width) * PAGE_BARS };
@@ -114,7 +118,7 @@ function LaneControl({
     }
     const bar = page * PAGE_BARS + Math.floor(barAt(e).bar);
     // a click on the clip edits it; one on empty space starts Play there
-    if (looper.loopBar(layer, looper.sourceBar(bar)) !== null && (songEnd === null || bar < songEnd)) onEdit();
+    if (looper.loopBar(layer, looper.sourceBar(bar)) !== null && (endless || songEnd === null || bar < songEnd)) onEdit();
     else looper.setStart(bar);
   };
   const shift = drag?.moved && drag.mode === 'move' ? drag.bars : 0;
@@ -132,7 +136,7 @@ function LaneControl({
       onPointerCancel={() => setDrag(null)}
     >
       <div className="lane-shift" style={{ transform: `translateX(${(shift / PAGE_BARS) * 100}%)` }}>
-        <Lane looper={looper} layer={layer} page={page} end={songEnd} />
+        <Lane looper={looper} layer={layer} page={page} end={endless ? null : songEnd} />
       </div>
       {drag?.moved && drag.mode === 'trim' && (
         <div className="trim-mark" style={{ left: `${((drag.bars - page * PAGE_BARS) / PAGE_BARS) * 100}%` }} />
@@ -165,6 +169,36 @@ export function Playhead({ looper, at }: { looper: Looper; at: (tick: number) =>
     return () => cancelAnimationFrame(frame);
   }, [looper]);
   return <div ref={ref} className="playhead" hidden />;
+}
+
+/** A layer's octave, signed in notes (+8 is an octave up), stepped by − and +. */
+function OctaveStep({ looper, layer }: { looper: Looper; layer: Layer }) {
+  const { octave } = layer;
+  return (
+    <div className="octave-step" role="group" aria-label={`${layer.name} octave`}>
+      <button
+        type="button"
+        aria-label="Octave down"
+        title="Play an octave lower"
+        disabled={octave === -MAX_OCTAVE}
+        onClick={() => looper.shiftOctave(layer.id, -1)}
+      >
+        −
+      </button>
+      <output className={octave ? 'shifted' : undefined}>
+        {octave ? `${octave < 0 ? '−' : '+'}${8 * Math.abs(octave)}` : '0'}
+      </output>
+      <button
+        type="button"
+        aria-label="Octave up"
+        title="Play an octave higher"
+        disabled={octave === MAX_OCTAVE}
+        onClick={() => looper.shiftOctave(layer.id, 1)}
+      >
+        +
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -293,6 +327,32 @@ export function TrackView({ looper, pads }: { looper: Looper; pads: string[] }) 
                   >
                     S
                   </button>
+                  <button
+                    type="button"
+                    className="toggle"
+                    aria-pressed={layer.repeat}
+                    aria-label={`Repeat ${layer.name}`}
+                    title={layer.repeat ? 'Repeats to the end of the song' : 'Plays once; press to repeat to the end of the song'}
+                    onClick={() => looper.toggleRepeat(layer.id)}
+                  >
+                    Rep
+                  </button>
+                  <LayerVolume looper={looper} layer={layer} />
+                  {!layer.drums && (
+                    <>
+                      <button
+                        type="button"
+                        className="toggle"
+                        aria-pressed={layer.pedal}
+                        aria-label={`Sustain pedal for ${layer.name}`}
+                        title="Sustain pedal: notes ring on to the end of the bar"
+                        onClick={() => looper.togglePedal(layer.id)}
+                      >
+                        Ped
+                      </button>
+                      <OctaveStep looper={looper} layer={layer} />
+                    </>
+                  )}
                   <LayerDelete looper={looper} layer={layer} />
                 </div>
                 <LaneControl
