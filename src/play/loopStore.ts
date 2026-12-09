@@ -17,8 +17,8 @@ export interface SavedLayer {
   from: number;
   /** the source bar its clip ends before; null when untrimmed */
   end: number | null;
-  /** goes round to the song's end rather than playing once */
-  repeat: boolean;
+  /** older saves only: went round to the song's end; read in, its repeats are written out as copies */
+  repeat?: boolean;
   /** played this many octaves up (positive) or down (negative); 0 as written */
   octave: number;
   /** 0–1 */
@@ -27,8 +27,12 @@ export interface SavedLayer {
   pedal: boolean;
 }
 
+/** Saves before 2 lack it; from 2 on a clip plays once and repeats are saved as copies. */
+export const LOOPS_VERSION = 2;
+
 /** The loops and the beat they keep, as kept across reloads. */
 export interface SavedLoops {
+  version: number;
   bpm: number;
   signature: TimeSignature;
   quantize: Quantize;
@@ -47,6 +51,7 @@ export interface SavedSong {
 }
 
 export const EMPTY_LOOPS: SavedLoops = {
+  version: LOOPS_VERSION,
   bpm: 90,
   signature: '4/4',
   quantize: '1/8',
@@ -57,9 +62,8 @@ export const EMPTY_LOOPS: SavedLoops = {
 };
 
 /** What loops saved before cuts and clips were kept lack. */
-const OLDER = { cuts: [], startBar: 0, region: null };
-// loops once all went round to the song's end
-const OLDER_LAYER = { from: 0, end: null, repeat: true, octave: 0, volume: 1, pedal: false };
+const OLDER = { version: 1, cuts: [], startBar: 0, region: null };
+const OLDER_LAYER = { from: 0, end: null, octave: 0, volume: 1, pedal: false };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -92,7 +96,7 @@ const isLayer = (value: unknown): value is SavedLayer => {
     typeof layer.solo === 'boolean' &&
     whole(layer.from, 0) &&
     (layer.end === null || whole(layer.end, 1)) &&
-    typeof layer.repeat === 'boolean' &&
+    (layer.repeat === undefined || typeof layer.repeat === 'boolean') &&
     whole(layer.octave, -MAX_OCTAVE, MAX_OCTAVE) &&
     typeof layer.volume === 'number' &&
     layer.volume >= 0 &&
@@ -106,6 +110,7 @@ const isLoops = (value: unknown): value is SavedLoops => {
   return (
     typeof loops === 'object' &&
     loops !== null &&
+    whole(loops.version, 1, LOOPS_VERSION) &&
     whole(loops.bpm, MIN_BPM, MAX_BPM) &&
     TIME_SIGNATURES.includes(loops.signature) &&
     QUANTIZE.includes(loops.quantize) &&
@@ -128,6 +133,9 @@ function asLoops(saved: unknown): SavedLoops | null {
       for (const layer of saved.layers) {
         if (!isObject(layer)) continue;
         Object.assign(layer, { ...OLDER_LAYER, ...layer });
+        // before version 2 a clip saved without `repeat` went round to the song's end; from 2 none repeats
+        if (saved.version === 1) layer.repeat ??= true;
+        else delete layer.repeat;
         // recordings once kept the clock's fractional ticks
         if (Array.isArray(layer.notes)) for (const note of layer.notes) if (isObject(note)) wholeTicks(note);
       }

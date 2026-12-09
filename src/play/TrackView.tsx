@@ -12,7 +12,7 @@ const PAGE_BARS = 16;
 const MIN_ROWS = 12;
 
 /** One lane: the layer's clip as a little piano roll, bar by bar as each bar of the page plays it. */
-function Lane({ looper, layer, page, end }: { looper: Looper; layer: Layer; page: number; end: number | null }) {
+function Lane({ looper, layer, page }: { looper: Looper; layer: Layer; page: number }) {
   const { barTicks } = looper;
   const pitches = layer.notes.map((note) => note.pitch);
   const top = layer.drums ? PAD_COUNT - 1 : Math.max(...pitches);
@@ -24,9 +24,8 @@ function Lane({ looper, layer, page, end }: { looper: Looper; layer: Layer; page
         const loopBar = looper.loopBar(layer, looper.sourceBar(bar));
         if (loopBar === null) return null;
         const x = i * barTicks - loopBar * barTicks;
-        // past the song's end the clip goes on only while a recording runs
         return (
-          <g key={i} className={end !== null && bar >= end ? 'beyond' : undefined}>
+          <g key={i}>
             <rect className="pass" x={i * barTicks} y={0} width={barTicks} height={rows} />
             {loopBar === 0 && <line className="pass-start" x1={i * barTicks} x2={i * barTicks} y1={0} y2={rows} />}
             {layer.notes.map((note, n) =>
@@ -62,30 +61,47 @@ interface ClipDrag {
   moved: boolean;
 }
 
+/** Bars from a page's right edge within which the section menu lines up with the section's end instead. */
+const MENU_ROOM = 3;
+
 /**
- * A track's lane as one control: click its clip to edit the notes, click empty
- * space to start Play there, drag the clip to move it, drag its end to trim it.
+ * Where the section menu sits: above the section, from its first bar on the
+ * page, or near the right edge ending with its last; never over the bars next
+ * to it, which a ⇧-click may add.
+ */
+function menuPlace(bars: number[]): CSSProperties {
+  const first = Math.min(...bars) % PAGE_BARS;
+  if (first < PAGE_BARS - MENU_ROOM) return { left: `${(first / PAGE_BARS) * 100}%` };
+  const last = (Math.max(...bars) % PAGE_BARS) + 1;
+  return { right: `${((PAGE_BARS - last) / PAGE_BARS) * 100}%` };
+}
+
+/**
+ * A track's lane as one control: click a bar of its clip to select it (⇧ or ⌘
+ * for more) with a menu to copy, delete or edit the section, click empty space
+ * to start Play there, drag the clip to move it, drag its end to trim it.
  */
 function LaneControl({
   looper,
   layer,
   page,
   editing,
+  section,
+  onSection,
   onEdit,
 }: {
   looper: Looper;
   layer: Layer;
   page: number;
   editing: boolean;
+  /** the selected timeline bars of this track's clip */
+  section: number[];
+  /** sets the selected bars; none clears the section */
+  onSection: (bars: number[]) => void;
   onEdit: () => void;
 }) {
   const [drag, setDrag] = useState<ClipDrag | null>(null);
-  const songEnd = looper.songEnd;
-  // where the clip ends on the timeline: trimmed, after one pass, or, when it repeats with no trim, on and
-  // on past the song's end, its edge there to drag in
-  const own = looper.clipEnd(layer);
-  const endless = own === null;
-  const clipEnd = endless ? songEnd : looper.timelineBar(own);
+  const clipEnd = looper.timelineBar(looper.clipEnd(layer));
   const barAt = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return { box, bar: ((e.clientX - box.left) / box.width) * PAGE_BARS };
@@ -93,10 +109,10 @@ function LaneControl({
   const press = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     const { box } = barAt(e);
-    const edge = clipEnd === null ? null : box.left + ((clipEnd - page * PAGE_BARS) / PAGE_BARS) * box.width;
-    const mode = edge !== null && Math.abs(e.clientX - edge) <= EDGE ? 'trim' : 'move';
+    const edge = box.left + ((clipEnd - page * PAGE_BARS) / PAGE_BARS) * box.width;
+    const mode = Math.abs(e.clientX - edge) <= EDGE ? 'trim' : 'move';
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ mode, x: e.clientX, bars: mode === 'trim' ? (clipEnd ?? 0) : 0, moved: false });
+    setDrag({ mode, x: e.clientX, bars: mode === 'trim' ? clipEnd : 0, moved: false });
   };
   const move = (e: PointerEvent<HTMLButtonElement>) => {
     if (!drag) return;
@@ -112,36 +128,89 @@ function LaneControl({
     if (!drag) return;
     setDrag(null);
     if (drag.moved) {
+      // the section's bars move or go with the clip
+      onSection([]);
       if (drag.mode === 'move') looper.moveClip(layer.id, drag.bars);
       else looper.setClipEnd(layer.id, drag.bars);
       return;
     }
     const bar = page * PAGE_BARS + Math.floor(barAt(e).bar);
-    // a click on the clip edits it; one on empty space starts Play there
-    if (looper.loopBar(layer, looper.sourceBar(bar)) !== null && (endless || songEnd === null || bar < songEnd)) onEdit();
-    else looper.setStart(bar);
+    // a click on the clip selects that bar; one on empty space starts Play there
+    if (looper.loopBar(layer, looper.sourceBar(bar)) === null) {
+      onSection([]);
+      looper.setStart(bar);
+    } else if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      onSection(section.includes(bar) ? section.filter((b) => b !== bar) : [...section, bar]);
+    } else onSection(section.length === 1 && section[0] === bar ? [] : [bar]);
   };
   const shift = drag?.moved && drag.mode === 'move' ? drag.bars : 0;
+  const shown = section.filter((bar) => Math.floor(bar / PAGE_BARS) === page);
+  const span = section.length ? { from: Math.min(...section), to: Math.max(...section) + 1 } : null;
+  const size = span ? span.to - span.from : 0;
   return (
-    <button
-      type="button"
-      className={drag?.moved ? 'lane-button dragging' : 'lane-button'}
-      aria-label={`Edit ${layer.name}`}
-      aria-pressed={editing}
-      // pointer presses are handled above; this is the keyboard's Enter or Space
-      onClick={(e) => e.detail === 0 && onEdit()}
-      onPointerDown={press}
-      onPointerMove={move}
-      onPointerUp={release}
-      onPointerCancel={() => setDrag(null)}
-    >
-      <div className="lane-shift" style={{ transform: `translateX(${(shift / PAGE_BARS) * 100}%)` }}>
-        <Lane looper={looper} layer={layer} page={page} end={endless ? null : songEnd} />
-      </div>
-      {drag?.moved && drag.mode === 'trim' && (
-        <div className="trim-mark" style={{ left: `${((drag.bars - page * PAGE_BARS) / PAGE_BARS) * 100}%` }} />
+    <div className="lane-cell">
+      <button
+        type="button"
+        className={drag?.moved ? 'lane-button dragging' : 'lane-button'}
+        aria-label={`Edit ${layer.name}`}
+        aria-pressed={editing}
+        // pointer presses are handled above; this is the keyboard's Enter or Space
+        onClick={(e) => e.detail === 0 && onEdit()}
+        onPointerDown={press}
+        onPointerMove={move}
+        onPointerUp={release}
+        onPointerCancel={() => setDrag(null)}
+      >
+        <div className="lane-shift" style={{ transform: `translateX(${(shift / PAGE_BARS) * 100}%)` }}>
+          <Lane looper={looper} layer={layer} page={page} />
+        </div>
+        {shown.map((bar) => (
+          <div key={bar} className="section-bar" style={{ left: `${((bar % PAGE_BARS) / PAGE_BARS) * 100}%` }} />
+        ))}
+        {drag?.moved && drag.mode === 'trim' && (
+          <div className="trim-mark" style={{ left: `${((drag.bars - page * PAGE_BARS) / PAGE_BARS) * 100}%` }} />
+        )}
+      </button>
+      {span && shown.length > 0 && (
+        <div
+          className="section-menu"
+          role="group"
+          aria-label={`${size === 1 ? `Bar ${span.to}` : `Bars ${span.from + 1}–${span.to}`} of ${layer.name}`}
+          style={menuPlace(shown)}
+        >
+          <button
+            type="button"
+            title={size === 1 ? 'Copy this bar into the next one' : `Copy these ${size} bars right after them`}
+            onClick={() => {
+              looper.duplicate(layer.id, span);
+              // the copy is the section now, so Copy again lays down the next one
+              onSection(Array.from({ length: size }, (_, i) => span.to + i));
+            }}
+          >
+            Copy
+          </button>
+          <button
+            type="button"
+            title={size === 1 ? "Delete this bar's notes" : `Delete the notes in these ${size} bars`}
+            onClick={() => {
+              looper.deleteSection(layer.id, span);
+              onSection([]);
+            }}
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSection([]);
+              onEdit();
+            }}
+          >
+            Edit notes
+          </button>
+        </div>
       )}
-    </button>
+    </div>
   );
 }
 
@@ -171,6 +240,9 @@ export function Playhead({ looper, at }: { looper: Looper; at: (tick: number) =>
   return <div ref={ref} className="playhead" hidden />;
 }
 
+/** An octave shift signed in notes: +8 is an octave up. */
+const octaveLabel = (octave: number) => (octave ? `${octave < 0 ? '−' : '+'}${8 * Math.abs(octave)}` : '0');
+
 /** A layer's octave, signed in notes (+8 is an octave up), stepped by − and +. */
 function OctaveStep({ looper, layer }: { looper: Looper; layer: Layer }) {
   const { octave } = layer;
@@ -185,9 +257,7 @@ function OctaveStep({ looper, layer }: { looper: Looper; layer: Layer }) {
       >
         −
       </button>
-      <output className={octave ? 'shifted' : undefined}>
-        {octave ? `${octave < 0 ? '−' : '+'}${8 * Math.abs(octave)}` : '0'}
-      </output>
+      <output className={octave ? 'shifted' : undefined}>{octaveLabel(octave)}</output>
       <button
         type="button"
         aria-label="Octave up"
@@ -202,6 +272,56 @@ function OctaveStep({ looper, layer }: { looper: Looper; layer: Layer }) {
 }
 
 /**
+ * A piano track's Ped and octave, tucked in a popup behind one button. The
+ * button names whichever of them are on, or shows ⋯ when neither is. Drum
+ * tracks have neither, so only a gap that keeps the columns lined up.
+ */
+function TrackOptions({ looper, layer }: { looper: Looper; layer: Layer }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<CSSProperties>();
+  if (layer.drums) return <span className="track-options" aria-hidden="true" />;
+  const id = `track-options-${layer.id}`;
+  const on = [layer.pedal && 'Ped', layer.octave && octaveLabel(layer.octave)].filter(Boolean);
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        className={['track-options', on.length > 0 && 'on'].filter(Boolean).join(' ')}
+        popoverTarget={id}
+        aria-label={`${layer.name} options`}
+        title="Sustain pedal and octave"
+      >
+        {on.length ? on.join(' ') : '⋯'}
+      </button>
+      <div
+        id={id}
+        popover="auto"
+        className="track-options-menu"
+        style={place}
+        onToggle={(e) => {
+          if (e.newState !== 'open' || !anchor.current) return;
+          const { bottom, left } = anchor.current.getBoundingClientRect();
+          setPlace({ top: bottom + 4, left });
+        }}
+      >
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={layer.pedal}
+          aria-label={`Sustain pedal for ${layer.name}`}
+          title="Sustain pedal: notes ring on to the end of the bar"
+          onClick={() => looper.togglePedal(layer.id)}
+        >
+          Ped
+        </button>
+        <OctaveStep looper={looper} layer={layer} />
+      </div>
+    </>
+  );
+}
+
+/**
  * The loop layers as tracks: a header each, its notes along a bar ruler, and a
  * playhead. Click a lane to edit its notes; click bar numbers (⇧ or ⌘ for more
  * than one) to delete those bars from the timeline.
@@ -209,6 +329,8 @@ function OctaveStep({ looper, layer }: { looper: Looper; layer: Layer }) {
 export function TrackView({ looper, pads }: { looper: Looper; pads: string[] }) {
   const { barTicks, beat, layers } = looper;
   const [editing, setEditing] = useState<number | null>(null);
+  /** the bars selected on one track's lane, to copy */
+  const [section, setSection] = useState<{ id: number; bars: number[] } | null>(null);
   /** timeline bars, from 0 */
   const [selected, setSelected] = useState<number[]>([]);
   const edited = layers.find((layer) => layer.id === editing);
@@ -237,7 +359,7 @@ export function TrackView({ looper, pads }: { looper: Looper; pads: string[] }) 
             <button
               type="button"
               disabled={!looper.canRevert}
-              title="Undo the last delete, move or trim"
+              title="Undo the last delete, move, trim or copy"
               onClick={() => looper.revert()}
             >
               Revert
@@ -327,32 +449,8 @@ export function TrackView({ looper, pads }: { looper: Looper; pads: string[] }) 
                   >
                     S
                   </button>
-                  <button
-                    type="button"
-                    className="toggle"
-                    aria-pressed={layer.repeat}
-                    aria-label={`Repeat ${layer.name}`}
-                    title={layer.repeat ? 'Repeats to the end of the song' : 'Plays once; press to repeat to the end of the song'}
-                    onClick={() => looper.toggleRepeat(layer.id)}
-                  >
-                    Rep
-                  </button>
                   <LayerVolume looper={looper} layer={layer} />
-                  {!layer.drums && (
-                    <>
-                      <button
-                        type="button"
-                        className="toggle"
-                        aria-pressed={layer.pedal}
-                        aria-label={`Sustain pedal for ${layer.name}`}
-                        title="Sustain pedal: notes ring on to the end of the bar"
-                        onClick={() => looper.togglePedal(layer.id)}
-                      >
-                        Ped
-                      </button>
-                      <OctaveStep looper={looper} layer={layer} />
-                    </>
-                  )}
+                  <TrackOptions looper={looper} layer={layer} />
                   <LayerDelete looper={looper} layer={layer} />
                 </div>
                 <LaneControl
@@ -360,6 +458,12 @@ export function TrackView({ looper, pads }: { looper: Looper; pads: string[] }) 
                   layer={layer}
                   page={page}
                   editing={layer === edited}
+                  section={
+                    section?.id === layer.id
+                      ? section.bars.filter((bar) => looper.loopBar(layer, looper.sourceBar(bar)) !== null)
+                      : []
+                  }
+                  onSection={(bars) => setSection(bars.length ? { id: layer.id, bars } : null)}
                   onEdit={() => setEditing(layer === edited ? null : layer.id)}
                 />
               </li>

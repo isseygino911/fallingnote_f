@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deleteSong, EMPTY_LOOPS, loadLoops, loadSongs, saveLoops, saveSong } from './loopStore.ts';
+import { deleteSong, EMPTY_LOOPS, loadLoops, loadSongs, LOOPS_VERSION, saveLoops, saveSong } from './loopStore.ts';
 import type { SavedLayer, SavedLoops } from './loopStore.ts';
 
 // loopStore reads only the bpm limits from looper, which imports tone but uses it at call time
@@ -15,7 +15,6 @@ const LAYER: SavedLayer = {
   solo: false,
   from: 768,
   end: 3,
-  repeat: false,
   octave: 1,
   volume: 0.5,
   pedal: true,
@@ -26,6 +25,7 @@ const LAYER: SavedLayer = {
 };
 
 const LOOPS: SavedLoops = {
+  version: LOOPS_VERSION,
   bpm: 120,
   signature: '6/8',
   quantize: '1/16',
@@ -39,18 +39,22 @@ const withLoops = (change: object) => ({ ...LOOPS, ...change });
 const withRegion = (change: object) => withLoops({ region: { ...LOOPS.region, ...change } });
 const withLayer = (change: object) => withLoops({ layers: [{ ...LAYER, ...change }] });
 const withNote = (change: object) => withLayer({ notes: [{ ...LAYER.notes[0], ...change }] });
+/** Loops of the first version, whose layers could go round to the song's end: they saved `repeat`. */
+const withVersion1Layer = (change: object) => withLoops({ version: 1, layers: [{ ...LAYER, ...change }] });
 
 /** `object` without the given keys. */
-const without = (object: object, ...keys: string[]) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
+const without = (object: object, ...keys: string[]) =>
+  Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 
-/** Loops as saved before cuts, clips, repeat, octaves, volume and the pedal existed. */
+/** Loops as saved before versions, cuts, clips, repeat, octaves, volume and the pedal existed. */
 const OLD_LOOPS = {
-  ...without(LOOPS, 'cuts', 'startBar', 'region'),
-  layers: [without(LAYER, 'from', 'end', 'repeat', 'octave', 'volume', 'pedal')],
+  ...without(LOOPS, 'version', 'cuts', 'startBar', 'region'),
+  layers: [without(LAYER, 'from', 'end', 'octave', 'volume', 'pedal')],
 };
-/** What `OLD_LOOPS` load as: its loops went round to the song's end, so they repeat. */
+/** What `OLD_LOOPS` load as: version 1, its loops went round to the song's end, so they repeat. */
 const OLD_LOOPS_LOADED: SavedLoops = {
   ...LOOPS,
+  version: 1,
   cuts: [],
   startBar: 0,
   region: null,
@@ -78,8 +82,9 @@ describe('loopStore', () => {
     storage = memoryStorage();
   });
 
-  it('has no layers, cuts or region and starts at bar 1 by default', () => {
+  it('has no layers, cuts or region and starts at bar 1 by default, in the current version', () => {
     expect(EMPTY_LOOPS).toEqual({
+      version: LOOPS_VERSION,
       bpm: 90,
       signature: '4/4',
       quantize: '1/8',
@@ -94,9 +99,10 @@ describe('loopStore', () => {
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 
-  it('round-trips saved loops', () => {
+  it('round-trips saved loops, which have no repeat to keep', () => {
     saveLoops(storage, LOOPS);
     expect(loadLoops(storage)).toEqual(LOOPS);
+    expect(loadLoops(storage).layers[0]).not.toHaveProperty('repeat');
   });
 
   it('saves under the key tonika.loops', () => {
@@ -109,21 +115,28 @@ describe('loopStore', () => {
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 
-  it('loads older loops with no cuts, start at bar 1, no region, clips from 0 to the end that repeat, octave 0, full volume and no pedal', () => {
+  it('loads older loops as version 1 with no cuts, start at bar 1, no region, clips from 0 to the end that repeat, octave 0, full volume and no pedal', () => {
     storage.setItem(KEY, JSON.stringify(OLD_LOOPS));
     expect(loadLoops(storage)).toEqual(OLD_LOOPS_LOADED);
   });
 
-  it('loads a layer saved without repeat as repeating, keeping the rest of what it saved', () => {
-    storage.setItem(KEY, JSON.stringify(withLayer({ repeat: undefined })));
-    expect(loadLoops(storage)).toEqual(withLayer({ repeat: true }));
+  it('loads a version 1 layer saved without repeat as repeating, keeping the rest of what it saved', () => {
+    storage.setItem(KEY, JSON.stringify(withLoops({ version: 1 })));
+    expect(loadLoops(storage)).toEqual(withVersion1Layer({ repeat: true }));
   });
 
-  it('keeps the repeat a layer saved, on or off', () => {
-    saveLoops(storage, withLayer({ repeat: false }));
+  it('keeps the repeat a version 1 layer saved, on or off', () => {
+    saveLoops(storage, withVersion1Layer({ repeat: false }) as SavedLoops);
     expect(loadLoops(storage).layers[0].repeat).toBe(false);
-    saveLoops(storage, withLayer({ repeat: true }));
+    saveLoops(storage, withVersion1Layer({ repeat: true }) as SavedLoops);
     expect(loadLoops(storage).layers[0].repeat).toBe(true);
+  });
+
+  it('drops the repeat of a current version layer: a clip plays once, repeats are saved as copies', () => {
+    storage.setItem(KEY, JSON.stringify(withLayer({ repeat: true })));
+    const [layer] = loadLoops(storage).layers;
+    expect(layer).not.toHaveProperty('repeat');
+    expect(loadLoops(storage)).toEqual(LOOPS);
   });
 
   it('rounds the fractional ticks and durations of notes to whole ticks and loads them', () => {
@@ -137,7 +150,7 @@ describe('loopStore', () => {
   });
 
   it('accepts the bpm limits, drum hits of length 0, cuts and start bar from 0, an open clip end, a one bar region, every octave up to two either way, volume 0 to 1 and the pedal up', () => {
-    saveLoops(storage, withNote({ duration: 0 }));
+    saveLoops(storage, withNote({ duration: 0 }) as SavedLoops);
     expect(loadLoops(storage)).toEqual(withNote({ duration: 0 }));
     saveLoops(storage, withLoops({ bpm: 40 }));
     expect(loadLoops(storage).bpm).toBe(40);
@@ -145,25 +158,30 @@ describe('loopStore', () => {
     expect(loadLoops(storage).bpm).toBe(240);
     saveLoops(storage, withLoops({ cuts: [0, 1], startBar: 0 }));
     expect(loadLoops(storage)).toMatchObject({ cuts: [0, 1], startBar: 0 });
-    saveLoops(storage, withLayer({ from: 0, end: null }));
+    saveLoops(storage, withLayer({ from: 0, end: null }) as SavedLoops);
     expect(loadLoops(storage).layers[0]).toMatchObject({ from: 0, end: null });
-    saveLoops(storage, withRegion({ from: 0, to: 1 }));
+    saveLoops(storage, withRegion({ from: 0, to: 1 }) as SavedLoops);
     expect(loadLoops(storage).region).toEqual({ from: 0, to: 1 });
     for (const octave of [-2, -1, 0, 1, 2]) {
-      saveLoops(storage, withLayer({ octave }));
+      saveLoops(storage, withLayer({ octave }) as SavedLoops);
       expect(loadLoops(storage).layers[0].octave).toBe(octave);
     }
     for (const volume of [0, 0.25, 1]) {
-      saveLoops(storage, withLayer({ volume }));
+      saveLoops(storage, withLayer({ volume }) as SavedLoops);
       expect(loadLoops(storage).layers[0].volume).toBe(volume);
     }
-    saveLoops(storage, withLayer({ pedal: false }));
+    saveLoops(storage, withLayer({ pedal: false }) as SavedLoops);
     expect(loadLoops(storage).layers[0].pedal).toBe(false);
   });
 
   it.each([
     ['null', null],
     ['an array', []],
+    ['a version below 1', withLoops({ version: 0 })],
+    ['a version this app does not know', withLoops({ version: LOOPS_VERSION + 1 })],
+    ['a fractional version', withLoops({ version: 1.5 })],
+    ['a version that is text', withLoops({ version: '2' })],
+    ['a version that is null', withLoops({ version: null })],
     ['a bpm below the limit', withLoops({ bpm: 39 })],
     ['a bpm above the limit', withLoops({ bpm: 241 })],
     ['a fractional bpm', withLoops({ bpm: 90.5 })],
@@ -199,9 +217,8 @@ describe('loopStore', () => {
     ['a clip end of bar 0', withLayer({ end: 0 })],
     ['a fractional clip end', withLayer({ end: 2.5 })],
     ['a clip end that is text', withLayer({ end: '2' })],
-    ['a repeat flag that is text', withLayer({ repeat: 'yes' })],
-    ['a repeat flag that is a number', withLayer({ repeat: 1 })],
-    ['a repeat flag that is null', withLayer({ repeat: null })],
+    ['a version 1 repeat flag that is text', withVersion1Layer({ repeat: 'yes' })],
+    ['a version 1 repeat flag that is a number', withVersion1Layer({ repeat: 1 })],
     ['an octave of 3', withLayer({ octave: 3 })],
     ['an octave of -3', withLayer({ octave: -3 })],
     ['a fractional octave', withLayer({ octave: 1.5 })],
@@ -230,7 +247,7 @@ describe('loopStore', () => {
   });
 
   it('rejects everything when only one of several layers is invalid', () => {
-    saveLoops(storage, withLoops({ layers: [LAYER, { ...LAYER, bars: 0 }] }));
+    saveLoops(storage, withLoops({ layers: [LAYER, { ...LAYER, bars: 0 }] }) as SavedLoops);
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 
@@ -280,7 +297,8 @@ describe('loopStore', () => {
           { name: 'Bad loops', loops: withLoops({ bpm: 5 }) },
           { name: 'Bad duration', loops: withNote({ duration: -1 }) },
           { name: 'Bad volume', loops: withLayer({ volume: 2 }) },
-          { name: 'Bad repeat', loops: withLayer({ repeat: 'yes' }) },
+          { name: 'Bad repeat', loops: withVersion1Layer({ repeat: 'yes' }) },
+          { name: 'Bad version', loops: withLoops({ version: 3 }) },
           { name: 'No loops' },
           null,
           'Blues',
@@ -292,6 +310,11 @@ describe('loopStore', () => {
     it('loads the loops of an older song with what came later filled in', () => {
       storage.setItem(SONGS_KEY, JSON.stringify([{ name: 'Old', loops: OLD_LOOPS }]));
       expect(loadSongs(storage)).toEqual([{ name: 'Old', loops: OLD_LOOPS_LOADED }]);
+    });
+
+    it('loads a version 1 song with the repeat its layers saved', () => {
+      storage.setItem(SONGS_KEY, JSON.stringify([{ name: 'Round', loops: withVersion1Layer({ repeat: false }) }]));
+      expect(loadSongs(storage)[0].loops.layers[0].repeat).toBe(false);
     });
 
     it('rounds the fractional ticks and durations of a song to whole ticks and keeps it', () => {

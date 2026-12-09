@@ -76,7 +76,8 @@ export function LayerName({ looper, layer }: { looper: Looper; layer: Layer }) {
     />
   ) : (
     <button type="button" className="layer-name" title="Rename" onClick={() => setEditing(true)}>
-      <span className="layer-title">{layer.name}</span> · {bars}
+      <span className="layer-title">{layer.name}</span>
+      <span className="layer-bars">{bars}</span>
     </button>
   );
 }

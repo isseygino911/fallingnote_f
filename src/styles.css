@@ -899,7 +899,7 @@ button.toggle[aria-pressed='true'] {
 /* ---------- tracks: the loop layers as DAW-style rows ---------- */
 
 .tracks {
-  --head: 580px;
+  --head: 320px;
   position: relative;
   max-height: 45%;
   overflow-y: auto;
@@ -926,21 +926,79 @@ button.toggle[aria-pressed='true'] {
   min-width: 0;
   padding: 4px 6px;
   border-right: 1px solid var(--border);
+  font-size: 12px;
 }
 
-.track-head > button {
-  min-width: 32px;
+/* small mixer-style controls, so the header leaves the room to the lanes */
+.track-head button,
+.track-options-menu button {
+  min-width: 24px;
+  min-height: 26px;
+  padding: 0 6px;
   border: 0;
+  border-radius: 6px;
   background: none;
+  font-size: 12px;
 }
 
-/* the name gives way before the bar count does */
+.track-head button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* the name over its length; the name gives way first */
 .track-head > .layer-name {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
-  gap: 0.3em;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+.track-head .layer-bars {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* in a loop chip the length follows the name on one line */
+.layer .layer-bars::before {
+  content: ' · ';
+}
+
+/* names the options that are on, so they show while tucked away */
+.track-head > .track-options {
+  flex: none;
+  width: 64px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.track-head > button.track-options.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.track-options-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--control);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
+}
+
+.track-options-menu:popover-open {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .track-head .layer-title {
@@ -949,9 +1007,10 @@ button.toggle[aria-pressed='true'] {
   text-overflow: ellipsis;
 }
 
-.track-head > input {
+.track-head > input[type='text'] {
   flex: 1;
   min-width: 0;
+  min-height: 26px;
 }
 
 .track.playing .layer-play {
@@ -963,10 +1022,26 @@ button.toggle[aria-pressed='true'] {
 }
 
 /* a short slider: how loud a layer plays */
-.layer-volume {
-  width: 56px;
+input.layer-volume {
+  flex: none;
+  width: 64px;
   margin: 0 4px;
   accent-color: var(--accent);
+}
+
+.track-head input.layer-volume {
+  height: 26px;
+}
+
+.track-head input.layer-volume::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+}
+
+.track-head input.layer-volume::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
 }
 
 /* − 8 + : the octave a layer plays in */
@@ -994,7 +1069,8 @@ button.toggle[aria-pressed='true'] {
   font-weight: 600;
 }
 
-.track-head > button.toggle[aria-pressed='true'] {
+.track-head > button.toggle[aria-pressed='true'],
+.track-options-menu button.toggle[aria-pressed='true'] {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -1056,16 +1132,59 @@ button.toggle[aria-pressed='true'] {
   opacity: 0.45;
 }
 
-.lane .beyond {
-  opacity: 0.35;
-}
-
 .lane-shift {
   transition: transform 0.08s;
 }
 
 .lane-button.dragging {
   cursor: grabbing;
+}
+
+/* a track's lane with the menu for its selected bars */
+.lane-cell {
+  position: relative;
+  min-width: 0;
+}
+
+/* a selected bar of one track */
+.section-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(100% / var(--bars));
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+
+/* Copy · Delete · Edit notes, over the top edge of the section */
+.section-menu {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--control);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.4);
+  transform: translateY(-60%);
+}
+
+.section-menu button {
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 12px;
+}
+
+.section-menu button:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
 }
 
 /* where a dragged clip end would trim to */
