@@ -6,8 +6,8 @@ import type { Instruments } from '../clock/instruments.ts';
 import { isTyping } from './DrumPanel.tsx';
 import type { Layer, Looper } from './looper.ts';
 import { MAX_BPM, MIN_BPM } from './looper.ts';
-import type { Quantize, TimeSignature } from './loops.ts';
-import { QUANTIZE, TIME_SIGNATURES } from './loops.ts';
+import type { Quantize, Swing, TimeSignature } from './loops.ts';
+import { QUANTIZE, SWING_LABELS, SWINGS, TIME_SIGNATURES } from './loops.ts';
 import { SoundSelect } from './SoundSelect.tsx';
 
 /** Taps further apart than this start a new count, ms. */
@@ -54,23 +54,6 @@ function Tempo({ looper }: { looper: Looper }) {
         Tap tempo
       </button>
     </>
-  );
-}
-
-/** Stops the layer at once, or starts it at the next bar line. */
-export function LayerPlay({ looper, layer }: { looper: Looper; layer: Layer }) {
-  return (
-    <button
-      type="button"
-      className="layer-play"
-      aria-label={`${layer.playing ? 'Stop' : 'Play'} ${layer.name}`}
-      data-tip={layer.playing ? 'Stop this track' : 'Play this track'}
-      onClick={() => looper.toggleLayer(layer.id)}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d={layer.playing ? 'M6 6h12v12H6z' : 'M8 5l11 7-11 7z'} />
-      </svg>
-    </button>
   );
 }
 
@@ -344,6 +327,21 @@ export function LoopControls({ looper, taken }: { looper: Looper; taken: (code: 
             ))}
           </select>
           <span className="lcd-label">Quantize</span>
+        </label>
+        <label className="lcd-cell">
+          <select
+            aria-label="Swing"
+            data-tip="Swing: plays the off-beat notes a little late, for a shuffle or hip-hop feel. It changes how the song plays, not where its notes are written"
+            value={looper.swing}
+            onChange={(e) => looper.setSwing(Number(e.target.value) as Swing)}
+          >
+            {SWINGS.map((swing) => (
+              <option key={swing} value={swing}>
+                {SWING_LABELS[swing]}
+              </option>
+            ))}
+          </select>
+          <span className="lcd-label">Swing</span>
         </label>
         <label className="lcd-cell">
           <select

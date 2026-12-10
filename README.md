@@ -99,7 +99,7 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   track's controls sit over its lane, which gets the whole width, and the
   keyboard is at the bottom of the page, its keys a fingertip wide: it opens
   on middle C and a sideways swipe scrolls it.
-- Tracks: each row has a grip to reorder it, play/stop, its name (click to
+- Tracks: each row has a grip to reorder it, its name (click to
   rename), **R** (record into it), **M**, **S**, its sound, its level, and a
   **⋯** menu: Sustain (every note rings on to the end of its bar), Octave,
   Transpose in semitones, Quantize to the grid, Duplicate and Delete.
@@ -122,6 +122,15 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 - **Select** (the dashed-box button in the ruler's tools and in the note
   editor) makes presses select as with ⇧ held: drag a box over bars or notes,
   or tap them one by one. It is how to select on a touch screen.
+- Quantize keeps what you played: a note snapped to the grid, while recording
+  or by a track's **Quantize**, remembers how far it was moved (`late` on the
+  note). Quantize again snaps from where it was played, and **Original
+  timing** in the track's menu puts it back. Moving a note in time by hand
+  makes that its timing.
+- **Swing** in the toolbar (Off, Light, Medium, Heavy) plays the off-beat
+  eighths late, in Play and in exports (`swingDelay` in `loops.ts`); the notes
+  stay where they are written, and 6/8 does not swing.
+- Mute is the one way to silence a track; tracks have no play/stop of their own.
 - Step grid (a drum track's editor): a row for each pad and a cell for each
   sixteenth. Click a cell to put a hit there or take it out; drag along a row
   to fill or clear a run, which is one Undo. **+ Drum track** opens it.

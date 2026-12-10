@@ -71,6 +71,12 @@ describe('moveNotes', () => {
     expect(result.notes).toHaveLength(3);
   });
 
+  it('forgets where quantize moved a note from once it is moved in time by hand, and not for a move in pitch', () => {
+    const loop = { ...LOOP, notes: [piano({ tick: 192, late: 7 })] };
+    expect(moveNotes(loop, [0], 96, 0, BAR).notes[0]).not.toHaveProperty('late');
+    expect(moveNotes(loop, [0], 0, 1, BAR).notes[0]).toMatchObject({ pitch: 61, late: 7 });
+  });
+
   it('moves several notes by the same amount', () => {
     const result = edit(LOOP, (loop) => moveNotes(loop, [0, 1], 96, -2, BAR));
     expect(result.notes.slice(0, 2)).toEqual([piano({ tick: 96, pitch: 58 }), piano({ tick: 480, pitch: 62 })]);

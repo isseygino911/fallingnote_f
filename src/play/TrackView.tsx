@@ -9,7 +9,6 @@ import {
   LayerArm,
   LayerMute,
   LayerName,
-  LayerPlay,
   LayerSolo,
   LayerSound,
   LayerVolume,
@@ -455,12 +454,24 @@ function TrackOptions({ looper, layer }: { looper: Looper; layer: Layer }) {
           disabled={!looper.grid}
           data-tip={
             looper.grid
-              ? `Move every note's start onto the ${looper.quantize} grid`
+              ? `Move every note's start onto the ${looper.quantize} grid, from where you played it. Original timing puts it back`
               : 'Choose a Quantize grid in the toolbar first'
           }
           onClick={() => looper.quantizeLayer(layer.id)}
         >
           Quantize{looper.grid ? ` to ${looper.quantize}` : ''}
+        </button>
+        <button
+          type="button"
+          disabled={!looper.quantized(layer)}
+          data-tip={
+            looper.quantized(layer)
+              ? 'Put every note back where you played it, undoing Quantize'
+              : 'Nothing to put back: no note of this track was moved by Quantize'
+          }
+          onClick={() => looper.unquantizeLayer(layer.id)}
+        >
+          Original timing
         </button>
         <button type="button" data-tip="A copy of this track right below it" onClick={() => looper.duplicateLayer(layer.id)}>
           Duplicate
@@ -1028,7 +1039,6 @@ export function TrackView({
                     >
                       ⠿
                     </button>
-                    <LayerPlay looper={looper} layer={layer} />
                     <LayerName looper={looper} layer={layer} />
                     <LayerArm looper={looper} layer={layer} />
                     <LayerMute looper={looper} layer={layer} />

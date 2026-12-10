@@ -968,8 +968,8 @@ a.song-main:hover .song-name {
   justify-content: flex-end;
 }
 
-/* too narrow for three across: the transport keeps the first row to itself */
-@media (max-width: 1180px) {
+/* too narrow for three across, as all but the widest screens are: the transport and its display keep the first row to themselves */
+@media (max-width: 1900px) {
   .toolbar {
     grid-template-columns: 1fr 1fr;
   }
@@ -1531,10 +1531,6 @@ input.layer-volume {
   flex: 1;
   min-width: 0;
   min-height: 24px;
-}
-
-.track.playing .layer-play {
-  color: var(--track);
 }
 
 /* M and S, as on a mixer: lit in their own colours */

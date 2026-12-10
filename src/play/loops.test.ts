@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bake, gridTicks, meter, nextBar, pedalled, type LoopNote, type Take } from './loops.ts';
+import { bake, gridTicks, meter, nextBar, pedalled, type LoopNote, type Take, SWINGS, swingDelay } from './loops.ts';
 
 const PPQ = 192;
 const BAR = 768;
@@ -63,6 +63,21 @@ describe('bake', () => {
 
     it('rounds up to a third bar one tick into it', () => {
       expect(bakeAt([take(FROM)], FROM + 2 * BAR + 1)?.bars).toBe(3);
+    });
+  });
+
+  describe('what the snap moved', () => {
+    it('keeps how far after its tick a snapped note was played, negative for before', () => {
+      const baked = bakeAt([take(FROM + 10), take(FROM + 180)], FROM + BAR, 192);
+      expect(baked?.notes.map((n) => [n.tick, n.late])).toEqual([
+        [0, 10],
+        [192, -12],
+      ]);
+    });
+
+    it('keeps none for a note played on the grid, or with no grid', () => {
+      expect(bakeAt([take(FROM + 192)], FROM + BAR, 192)?.notes[0]).not.toHaveProperty('late');
+      expect(bakeAt([take(FROM + 10)], FROM + BAR)?.notes[0]).not.toHaveProperty('late');
     });
   });
 
@@ -225,5 +240,41 @@ describe('pedalled', () => {
 
   it('counts bars of the given length', () => {
     expect(pedalled(piano(100), 576)).toBe(476);
+  });
+});
+
+describe('swingDelay', () => {
+  it('delays nothing when swing is off, whatever the tick', () => {
+    for (const tick of [0, 48, 96, 144, 500]) expect(swingDelay(tick, PPQ, 50, '4/4')).toBe(0);
+  });
+
+  it('leaves a note on the beat where it is, at every swing', () => {
+    for (const swing of SWINGS) for (const tick of [0, PPQ, 5 * PPQ]) expect(swingDelay(tick, PPQ, swing, '4/4')).toBe(0);
+  });
+
+  it('plays the off-beat eighth at the swing percent of the beat', () => {
+    // the off-beat is half a beat in: 96 of 192 ticks; at 67% it is heard at about 129
+    expect(swingDelay(PPQ / 2, PPQ, 67, '4/4')).toBe(Math.round(0.67 * PPQ - PPQ / 2));
+    expect(swingDelay(PPQ + PPQ / 2, PPQ, 62, '4/4')).toBe(Math.round(0.62 * PPQ - PPQ / 2));
+  });
+
+  it('is never negative and keeps the notes of a beat in order', () => {
+    for (const swing of SWINGS) {
+      let last = -1;
+      for (let tick = 0; tick < PPQ; tick += 6) {
+        const delay = swingDelay(tick, PPQ, swing, '4/4');
+        expect(delay).toBeGreaterThanOrEqual(0);
+        expect(tick + delay).toBeGreaterThan(last);
+        last = tick + delay;
+      }
+      // and the next beat is not reached
+      expect(last).toBeLessThan(PPQ);
+    }
+  });
+
+  it('swings the meters counted in quarters and leaves 6/8 straight', () => {
+    expect(swingDelay(PPQ / 2, PPQ, 67, '3/4')).toBeGreaterThan(0);
+    expect(swingDelay(PPQ / 2, PPQ, 67, '2/4')).toBeGreaterThan(0);
+    expect(swingDelay(PPQ / 2, PPQ, 67, '6/8')).toBe(0);
   });
 });

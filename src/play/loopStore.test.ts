@@ -51,6 +51,7 @@ const LOOPS: SavedLoops = {
   region: { from: 1, to: 3 },
   keyboardSound: 'strings',
   key: { tonic: 9, mode: 'minor' },
+  swing: 62,
   layers: [LAYER],
 };
 
@@ -123,11 +124,20 @@ describe('loopStore', () => {
       region: null,
       keyboardSound: 'piano',
       key: null,
+      swing: 50,
       layers: [],
     });
   });
 
   it('loads empty loops when nothing is saved', () => {
+    expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
+  });
+
+  it('keeps how far quantize moved a note, and turns away one that is not whole ticks', () => {
+    const late = (value: unknown) => withLoops({ layers: [{ ...LAYER, notes: [{ ...LAYER.notes[0], late: value }] }] });
+    storage.setItem(KEY, JSON.stringify(late(-12)));
+    expect(loadLoops(storage).layers[0].notes[0].late).toBe(-12);
+    storage.setItem(KEY, JSON.stringify(late(1.5)));
     expect(loadLoops(storage)).toEqual(EMPTY_LOOPS);
   });
 

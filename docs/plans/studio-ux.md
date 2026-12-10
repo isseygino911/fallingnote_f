@@ -78,12 +78,22 @@ ending with tests, typecheck and build green.
 - **A phone-sized keyboard.** Under 720px the keyboard is 30px a white key,
   wider than the screen, opening on middle C; a swipe scrolls it and a tap plays.
 
+## Slice 9 — done 2026-12-10 (uncommitted)
+
+- **Mute only (user, 2026-12-10).** The per-track play/stop button and
+  `Looper.toggleLayer` are gone; this replaces D3 of tracks-view.md.
+- **Non-destructive quantize (user left the choice of next item to Claude).**
+  A snapped note keeps `late`, how far after its tick it was played; Quantize
+  snaps from the played time and "Original timing" restores it
+  (`Looper.unquantizeLayer`). Older saves load unchanged: their notes have no
+  `late`, so there is nothing to restore for them.
+- **Swing.** Off, Light, Medium, Heavy, saved with the project; a delay at
+  playback and in exports, never a change to the notes.
+- The toolbar is two rows below 1900px: with Swing and Key its display no
+  longer fits three zones across (it overflowed after Key was added).
+
 ## Next slices, in order
 
-6. **One way to silence a track**: the header has both play/stop and Mute.
-   Needs the user's say: play/stop was their decision D3 in tracks-view.md.
-8. **Non-destructive quantize and swing.** Changes what a recording keeps
-   (played timing beside the snapped one) and the save format.
 9. **Projects kept on the backend**, so clearing the browser does not lose
    them. Needs a backend route and a decision on accounts.
 10. **An acoustic drum kit.** Needs samples of our own (smplr has none).

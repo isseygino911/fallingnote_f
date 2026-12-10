@@ -22,6 +22,9 @@ function fitted(note: LoopNote, length: number): LoopNote {
   };
 }
 
+/** `note` without how far quantize moved it. */
+const unquantized = ({ late: _, ...note }: LoopNote): LoopNote => note;
+
 const same = (a: LoopNote, b: LoopNote) =>
   a.tick === b.tick && a.pitch === b.pitch && a.duration === b.duration && a.velocity === b.velocity;
 
@@ -44,7 +47,8 @@ export function addNote(loop: Baked, note: LoopNote, barTicks: number): Baked {
 /** Moves the notes at `indices` together, by `ticks` in time and `pitches` rows up; each stays inside the loop. */
 export function moveNotes(loop: Baked, indices: number[], ticks: number, pitches: number, barTicks: number): Baked {
   return changed(loop, indices, (note) =>
-    fitted({ ...note, tick: note.tick + ticks, pitch: note.pitch + pitches }, loop.bars * barTicks),
+    // a note moved in time by hand is played where it is put: what quantize remembered of it goes
+    fitted({ ...(ticks ? unquantized(note) : note), tick: note.tick + ticks, pitch: note.pitch + pitches }, loop.bars * barTicks),
   );
 }
 

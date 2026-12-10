@@ -4,8 +4,8 @@ import { isKey } from './scale.ts';
 import { isSound } from '../clock/sounds.ts';
 import type { Span } from './looper.ts';
 import { DEFAULT_REVERB, MAX_BPM, MAX_OCTAVE, MAX_SEMITONES, MIN_BPM } from './looper.ts';
-import type { LoopNote, Quantize, TimeSignature } from './loops.ts';
-import { QUANTIZE, TIME_SIGNATURES, meter } from './loops.ts';
+import type { LoopNote, Quantize, Swing, TimeSignature } from './loops.ts';
+import { QUANTIZE, SWINGS, TIME_SIGNATURES, meter } from './loops.ts';
 
 const STORAGE_KEY = 'tonika.loops';
 const SONGS_KEY = 'tonika.songs';
@@ -61,6 +61,8 @@ export interface SavedLoops {
   keyboardSound: Sound;
   /** the key the song is in, which the editors show the scale of; null for none */
   key: Key | null;
+  /** how late the off-beat eighths are played */
+  swing: Swing;
   layers: SavedLayer[];
 }
 
@@ -80,6 +82,7 @@ export const EMPTY_LOOPS: SavedLoops = {
   region: null,
   keyboardSound: 'piano',
   key: null,
+  swing: 50,
   layers: [],
 };
 
@@ -91,6 +94,7 @@ const OLDER = {
   region: null,
   keyboardSound: 'piano',
   key: null,
+  swing: 50,
 };
 const OLDER_LAYER = {
   from: 0,
@@ -115,6 +119,7 @@ const isNote = (value: unknown): value is LoopNote => {
     note !== null &&
     whole(note.tick, 0) &&
     whole(note.duration, 0) &&
+    (note.late === undefined || Number.isInteger(note.late)) &&
     whole(note.pitch, 0, 127) &&
     typeof note.drum === 'boolean' &&
     typeof note.velocity === 'number' &&
@@ -167,6 +172,7 @@ const isLoops = (value: unknown): value is SavedLoops => {
       (isObject(loops.region) && whole(loops.region.from, 0) && whole(loops.region.to, loops.region.from + 1))) &&
     isSound(loops.keyboardSound) &&
     isKey(loops.key) &&
+    SWINGS.includes(loops.swing) &&
     Array.isArray(loops.layers) &&
     loops.layers.every(isLayer)
   );
@@ -263,8 +269,8 @@ const ordered = (_: string, value: unknown) =>
     : value;
 
 /** What of a project Save keeps and an edit changes, as text to compare: its tracks, tempo and meter. */
-export const projectPrint = ({ bpm, signature, cuts, key, layers }: SavedLoops) =>
-  JSON.stringify({ bpm, signature, cuts, key, layers }, ordered);
+export const projectPrint = ({ bpm, signature, cuts, key, swing, layers }: SavedLoops) =>
+  JSON.stringify({ bpm, signature, cuts, key, swing, layers }, ordered);
 
 /**
  * `loops` with the song the Sheet panel once kept on its own as a track named Sheet, and that

@@ -4,8 +4,8 @@ import type { Sound } from '../clock/sounds.ts';
 import { SOUND_LABELS } from '../clock/sounds.ts';
 import type { SavedLayer, SavedLoops } from './loopStore.ts';
 import { LOOPS_VERSION } from './loopStore.ts';
-import type { Baked, LoopNote, Meter, Quantize, Take, TimeSignature } from './loops.ts';
-import { bake, gridTicks, meter, nextBar, pedalled } from './loops.ts';
+import type { Baked, LoopNote, Meter, Quantize, Swing, Take, TimeSignature } from './loops.ts';
+import { bake, gridTicks, meter, nextBar, pedalled, swingDelay } from './loops.ts';
 
 export const MIN_BPM = 40;
 export const MAX_BPM = 240;
@@ -159,6 +159,11 @@ function writeOutRepeats(layers: SavedLayer[], barTicks: number): Omit<SavedLaye
   });
 }
 
+/** `note` at `tick`, played `late` ticks after that; a note played on its tick keeps no `late`. */
+function timed({ late: _, ...note }: LoopNote, tick: number, late: number): LoopNote {
+  return late ? { ...note, tick, late } : { ...note, tick };
+}
+
 /** The name a new track gets: what it plays and its number, as in "Piano 1", "Violin 2", "Drums 3". */
 const trackName = (drums: boolean, sound: Sound, id: number) => `${drums ? 'Drums' : SOUND_LABELS[sound]} ${id}`;
 
@@ -180,6 +185,8 @@ export class Looper {
   keyboardSound: Sound = 'piano';
   /** the key the song is in; null for none */
   key: Key | null = null;
+  /** how late the off-beat eighths are played; 50 is straight */
+  swing: Swing = 50;
   recording: Recording = 'off';
   layers: Layer[] = [];
   /** source bars cut from the timeline, ascending */
@@ -293,7 +300,7 @@ export class Looper {
             this.heard(layer, note),
             layer.sound,
             this.seconds(note.duration),
-            time + this.seconds(note.tick - at),
+            time + this.seconds(note.tick - at + this.swingDelay(note.tick)),
             pedal,
             layer.id,
           );
@@ -326,7 +333,7 @@ export class Looper {
           notes.push({
             layer,
             note: this.heard(layer, note),
-            tick: bar * barTicks + note.tick - at,
+            tick: bar * barTicks + note.tick - at + this.swingDelay(note.tick),
             ticks: pedal ? pedalled(note, barTicks) : note.duration,
             pedal,
           });
@@ -1034,8 +1041,10 @@ export class Looper {
     if (!layer || !grid) return;
     const last = layer.bars * this.meter.barTicks - grid;
     const notes = layer.notes.map((note) => {
-      const tick = Math.min(last, Math.round(note.tick / grid) * grid);
-      return tick === note.tick ? note : { ...note, tick };
+      // from where it was played, not from where an earlier quantize put it
+      const played = note.tick + (note.late ?? 0);
+      const tick = Math.max(0, Math.min(last, Math.round(played / grid) * grid));
+      return tick === note.tick ? note : timed(note, tick, played - tick);
     });
     if (notes.every((note, i) => note === layer.notes[i])) return;
     this.remember();
@@ -1164,6 +1173,34 @@ export class Looper {
     this.onChange();
   }
 
+  /** How late the off-beat eighths are played, in Play and in exports; the notes stay where they are written. */
+  setSwing(swing: Swing) {
+    this.swing = swing;
+    this.onChange();
+  }
+
+  /** How many ticks late a note written at `tick` of its track is heard, for the swing. A bar is whole beats, so its place in the bar is its place in the song. */
+  private swingDelay(tick: number) {
+    return swingDelay(tick, this.transport.PPQ, this.swing, this.signature);
+  }
+
+  /** Whether quantize has moved any of a layer's notes from where it was played. */
+  quantized(layer: Layer) {
+    return layer.notes.some((note) => note.late);
+  }
+
+  /** Puts a layer's notes back where they were played, undoing what quantize did to them. */
+  unquantizeLayer(id: number) {
+    const layer = this.layers.find((l) => l.id === id);
+    if (!layer || !this.quantized(layer)) return;
+    const last = layer.bars * this.meter.barTicks - 1;
+    this.remember();
+    layer.notes = layer.notes
+      .map((note) => (note.late ? timed(note, Math.max(0, Math.min(last, note.tick + note.late)), 0) : note))
+      .sort((a, b) => a.tick - b.tick);
+    this.onChange();
+  }
+
   /** The key the song is in, for the editors and the keyboard to show its scale; null for none. It changes no note. */
   setKey(key: Key | null) {
     this.key = key;
@@ -1182,15 +1219,17 @@ export class Looper {
       region: this.region,
       keyboardSound: this.keyboardSound,
       key: this.key,
+      swing: this.swing,
       layers: this.layers.map(({ id: _, playing, ...layer }) => layer),
     };
   }
 
   /** Puts back what `snapshot` kept, every layer stopped; an older save's repeats are written out as copies. */
-  restore({ bpm, signature, quantize, cuts, startBar, region, keyboardSound, key, layers }: SavedLoops) {
+  restore({ bpm, signature, quantize, cuts, startBar, region, keyboardSound, key, swing, layers }: SavedLoops) {
     this.layers = [];
     this.keyboardSound = keyboardSound;
     this.key = key;
+    this.swing = swing;
     this.cuts = cuts;
     this.startBar = startBar;
     this.region = region;
@@ -1221,15 +1260,6 @@ export class Looper {
     this.stopTransport();
     for (const layer of this.layers) layer.playing = false;
     this.beat = null;
-    this.onChange();
-  }
-
-  /** Switches a layer off or on at once; on with nothing running, Play starts with it alone. */
-  toggleLayer(id: number) {
-    const layer = this.layers.find((l) => l.id === id);
-    if (!layer) return;
-    layer.playing = !layer.playing;
-    if (layer.playing && !this.running) this.startTransport((this.region?.from ?? this.startBar) * this.meter.barTicks);
     this.onChange();
   }
 
