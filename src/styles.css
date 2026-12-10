@@ -849,29 +849,48 @@ a.song-main:hover .song-name {
   min-height: 0;
 }
 
-/* ---------- studio: the song's name, save, open and download, at the end of the main menu ---------- */
+/* ---------- studio: the project's own bar, under the main menu: its name, save, new, open and export ---------- */
 
 .project {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  margin-left: auto;
-  padding-block: 6px;
+  padding-block: 4px;
+  background: var(--surface);
 }
 
 .project > form {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
-.project > form > input {
-  width: 14em;
+.project > form input {
+  width: 16em;
+  min-height: 28px;
   font-weight: 600;
+}
+
+.project button,
+.project summary {
+  min-height: 28px;
+}
+
+/* shown while the project has changes that are not saved */
+.project-edited {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.project-edited::before {
+  content: '● ';
 }
 
 .project .menu {
   margin-left: 0;
+}
+
+.project-export {
+  margin-left: auto;
 }
 
 .saved-songs {
@@ -928,6 +947,21 @@ a.song-main:hover .song-name {
 .zone.center {
   flex-wrap: nowrap;
   gap: 10px;
+}
+
+/* the keyboard's sound and its octave stay on one row */
+.zone.instrument {
+  flex-wrap: nowrap;
+}
+
+.zone.instrument .field {
+  min-width: 0;
+}
+
+/* count-in reads as the beats counted */
+.clicks > .toggle {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
 }
 
 .zone.views {
@@ -1065,6 +1099,25 @@ a.song-main:hover .song-name {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* the tempo's caption is a button: tap the beat on it */
+button.lcd-label.tap {
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  box-shadow: none;
+}
+
+button.lcd-label.tap:hover {
+  color: var(--accent);
+}
+
+button.lcd-label.tap:active {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .lcd :is(select, input, .beat-counter) {
@@ -1213,55 +1266,10 @@ select.sound-select[data-state='error'] {
   font-family: var(--mono);
 }
 
-/* ---------- loops as chips, while the tracks are closed ---------- */
-
-.layers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
-  border-bottom: 1px solid #000;
-  background: var(--surface);
-  list-style: none;
-}
-
-.layer {
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--border-strong);
-  border-left: 4px solid color-mix(in srgb, var(--track) 45%, var(--control));
-  border-radius: var(--radius);
-  background: var(--control);
-}
-
-.layer.playing {
-  border-left-color: var(--track);
-}
-
-.layer > button,
-.layer > input,
-.layer > select {
-  border: 0;
-  background-color: transparent;
-  box-shadow: none;
-}
-
-.layer.playing .layer-play {
-  color: var(--track);
-}
+/* ---------- a track's name, length and level ---------- */
 
 .layer-name {
   font-weight: 500;
-}
-
-.layer > input[type='text'] {
-  width: 16ch;
-}
-
-/* in a loop chip the length follows the name on one line */
-.layer .layer-bars::before {
-  content: ' · ';
 }
 
 .layer-bars {
@@ -1317,7 +1325,8 @@ input.layer-volume {
   position: relative;
   flex: 0 1 auto;
   min-height: 92px;
-  max-height: 46%;
+  /* the tracks come first: the falling notes above the keyboard give way to them */
+  max-height: 64%;
   overflow-y: auto;
   border-bottom: 1px solid #000;
   background: var(--bg);
@@ -1554,15 +1563,46 @@ input.layer-volume {
   color: #04162b;
 }
 
-/* shown when the track is pointed at, or reached by keyboard */
-.track-head > .layer-delete {
-  color: var(--faint);
-  font-size: 15px;
+/* R, as on a mixer: red while the next recording goes into this track */
+.track-head > button.arm {
+  width: 24px;
+  padding: 0;
+  border-color: var(--border-strong);
+  background: var(--control);
+  font-size: 11px;
+  font-weight: 700;
 }
 
-.track-head > .layer-delete:hover:not(:disabled) {
+.track-head > button.arm[aria-pressed='true'] {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.track-options-menu button.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
   color: var(--danger);
+}
+
+/* below the tracks: add an empty one to record into */
+.add-track .track-head {
+  grid-column: 1 / -1;
+  gap: 6px;
+  border-right: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.add-track .track-head button {
+  border-color: var(--border-strong);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* the ruler's undo and zoom pairs */
+.ruler-row .track-head .group > button {
+  min-width: 26px;
+  font-size: 13px;
 }
 
 .track-head input.layer-volume {
@@ -1621,8 +1661,15 @@ input.layer-volume {
 
 .track-options-menu:popover-open {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 2px;
+  min-width: 170px;
+}
+
+.track-options-menu > button {
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .track-options-menu button.toggle[aria-pressed='true'] {
@@ -1630,25 +1677,31 @@ input.layer-volume {
   color: var(--accent-ink);
 }
 
-/* − 8 + : the octave a layer plays in */
-.octave-step {
+/* Octave − 0 + : a value stepped down and up */
+.stepper {
   display: flex;
   align-items: center;
+  padding-left: 6px;
+  font-size: 12px;
 }
 
-.octave-step > button {
+.stepper > span {
+  flex: 1;
+}
+
+.stepper > button {
   min-width: 22px;
   padding: 0 4px;
 }
 
-.octave-step > output {
-  min-width: 2.2em;
+.stepper > output {
+  min-width: 2.6em;
   text-align: center;
   color: var(--muted);
   font: 12px var(--mono);
 }
 
-.octave-step > output.shifted {
+.stepper > output.shifted {
   color: var(--accent);
   font-weight: 600;
 }
@@ -1754,12 +1807,31 @@ input.layer-volume {
   min-width: 0;
 }
 
+/* a lane and the ruler draw one bar more than is shown, and slide left by how far into its first bar the view begins */
+.lane-window,
+.ruler-window {
+  overflow: hidden;
+  min-width: 0;
+}
+
+.lane-window {
+  display: flex;
+  width: 100%;
+}
+
+.ruler,
+.lane-button,
+.lane-button:hover:not(:disabled) {
+  flex: none;
+  width: calc(100% * var(--bars) / var(--shown));
+  transform: translateX(calc(-100% * var(--into) / var(--bars)));
+}
+
 .lane-button,
 .lane-button:hover:not(:disabled) {
   position: relative;
   display: block;
   overflow: hidden;
-  width: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -1914,6 +1986,8 @@ input.layer-volume {
   bottom: 0;
   left: var(--head);
   right: 0;
+  /* a bar the view begins part of the way into shows in part */
+  overflow-x: clip;
   pointer-events: none;
 }
 
@@ -1921,7 +1995,7 @@ input.layer-volume {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: calc(100% / var(--bars));
+  width: calc(100% / var(--shown));
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -2117,6 +2191,54 @@ input.layer-volume {
   background: linear-gradient(#f4f1ea 45%, #17181d 45% 55%, #c9c5ba 55%);
 }
 
+/* the fader with its meter beside it */
+.strip-fader {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+/* a level meter: a dark slot, lit from the bottom up to the peak, red all over when it clips */
+.meter {
+  position: relative;
+  width: 6px;
+  border: 1px solid #000;
+  border-radius: 2px;
+  background: #07080a;
+}
+
+.meter::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #4cc38a 0 70%, #f2b54d 70% 90%, #e5484d 90%);
+  clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0);
+  content: '';
+}
+
+.meter.clip::after {
+  background: #e5484d;
+}
+
+/* Pan and Rev: a small slider each under the fader */
+.strip-dial {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: calc(100% - 10px);
+  color: var(--faint);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.strip-dial > input {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  margin: 0;
+}
+
 .strip-buttons {
   display: flex;
   gap: 3px;
@@ -2214,6 +2336,34 @@ input.layer-volume {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* how hard the selected notes are played */
+.roll-velocity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roll-velocity > input {
+  width: 90px;
+  margin: 0;
+}
+
+.roll-velocity > output {
+  min-width: 3ch;
+  color: var(--text);
+  font: 600 12px var(--mono);
+  letter-spacing: 0;
+}
+
+/* a box drawn over notes to select them */
+.roll-grid .box {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .roll-bars {
@@ -3231,5 +3381,112 @@ input.layer-volume {
 
   .strip input.layer-volume {
     width: 40px;
+  }
+}
+
+/* ---------- tooltips: what a control does, shown when the pointer rests on it or the keyboard focuses it ---------- */
+
+.tooltip {
+  position: fixed;
+  inset: auto;
+  max-width: 280px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #0a0b0e;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.tooltip:popover-open {
+  animation: tooltip-in 0.12s ease-out;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* the key that does the same */
+.tooltip kbd,
+.typing-map kbd {
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
+  color: var(--ivory);
+  font: 600 11px var(--mono);
+}
+
+.tooltip kbd {
+  margin-left: 8px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip:popover-open {
+    animation: none;
+  }
+}
+
+/* ---------- typing the piano: each computer key over the piano key it plays ---------- */
+
+.typing-map {
+  position: absolute;
+  right: 0;
+  /* just above the keyboard, which is drawn a fifth of the stage tall within these limits (keyboardHeight) */
+  bottom: calc(clamp(64px, 20%, 150px) + 6px);
+  left: 0;
+  height: 40px;
+  pointer-events: none;
+}
+
+.typing-map kbd {
+  position: absolute;
+  bottom: 0;
+  min-width: 18px;
+  padding: 1px 0;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+/* the black keys' letters sit a row up, as their keys do on the computer */
+.typing-map kbd.black {
+  bottom: 20px;
+  background: #0a0b0e;
+}
+
+/* the keyboard on screen plays */
+.stage canvas {
+  touch-action: none;
+  cursor: pointer;
+}
+
+/* ---------- studio: one panel under the tracks at a time, and it gets the room ---------- */
+
+/* the note editor grows into the falling notes' room; the keyboard under it stays to play */
+.play-column .piano-roll {
+  flex: 3 1 300px;
+  min-height: 200px;
+}
+
+.play-column:has(.piano-roll) .tracks {
+  max-height: 34%;
+}
+
+/* icon buttons are square, and the panel toggles drop their names where the toolbar is tight */
+.project button:has(> svg:only-child),
+.piano-roll > header button:has(> svg:only-child) {
+  padding-inline: 6px;
+}
+
+@media (max-width: 1180px) {
+  .zone.views .toggle .label {
+    display: none;
   }
 }

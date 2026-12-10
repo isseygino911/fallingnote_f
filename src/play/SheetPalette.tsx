@@ -197,7 +197,7 @@ export function SheetPalette({ sheet, selected, splitAt, onEdit, onPress, childr
             key={name}
             type="button"
             className="toggle palette-symbol"
-            title={name}
+            data-tip={name}
             aria-label={name}
             aria-pressed={pressed}
             onPointerDown={(event) => onPress(symbol, event)}

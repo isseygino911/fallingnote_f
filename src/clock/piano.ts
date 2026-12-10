@@ -23,7 +23,7 @@ export interface Piano {
  */
 export function createPiano(onSettled: (state: Exclude<SampleState, 'loading'>) => void): Piano {
   const instruments = new Instruments();
-  instruments.ready(['piano']).then(
+  instruments.ready([{ sound: 'piano' }]).then(
     () => onSettled('ready'),
     () => onSettled('error'),
   );

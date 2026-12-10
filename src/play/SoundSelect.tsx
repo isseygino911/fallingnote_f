@@ -27,7 +27,7 @@ export function SoundSelect({
       className="sound-select"
       data-state={state}
       aria-label={label}
-      title={soundStatus(value, state)}
+      data-tip={soundStatus(value, state)}
       value={value}
       onChange={(e) => onChange(e.target.value as Sound)}
     >

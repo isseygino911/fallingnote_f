@@ -22,11 +22,18 @@ function fitted(note: LoopNote, length: number): LoopNote {
   };
 }
 
-const replaced = (loop: Baked, index: number, note: LoopNote): Baked => {
-  const old = loop.notes[index];
-  if (old.tick === note.tick && old.pitch === note.pitch && old.duration === note.duration) return loop;
-  return { ...loop, notes: loop.notes.map((n, i) => (i === index ? note : n)) };
-};
+const same = (a: LoopNote, b: LoopNote) =>
+  a.tick === b.tick && a.pitch === b.pitch && a.duration === b.duration && a.velocity === b.velocity;
+
+/** The loop with the notes at `indices` changed by `change`; the same loop when none of them changed. */
+function changed(loop: Baked, indices: number[], change: (note: LoopNote) => LoopNote): Baked {
+  const notes = loop.notes.map((note, i) => {
+    if (!indices.includes(i)) return note;
+    const next = change(note);
+    return same(note, next) ? note : next;
+  });
+  return notes.every((note, i) => note === loop.notes[i]) ? loop : { ...loop, notes };
+}
 
 export function addNote(loop: Baked, note: LoopNote, barTicks: number): Baked {
   const length = loop.bars * barTicks;
@@ -34,20 +41,25 @@ export function addNote(loop: Baked, note: LoopNote, barTicks: number): Baked {
   return { ...loop, notes: [...loop.notes, fitted(note, length)] };
 }
 
-export function moveNote(loop: Baked, index: number, tick: number, pitch: number, barTicks: number): Baked {
-  return replaced(loop, index, fitted({ ...loop.notes[index], tick, pitch }, loop.bars * barTicks));
+/** Moves the notes at `indices` together, by `ticks` in time and `pitches` rows up; each stays inside the loop. */
+export function moveNotes(loop: Baked, indices: number[], ticks: number, pitches: number, barTicks: number): Baked {
+  return changed(loop, indices, (note) =>
+    fitted({ ...note, tick: note.tick + ticks, pitch: note.pitch + pitches }, loop.bars * barTicks),
+  );
 }
 
 export function resizeNote(loop: Baked, index: number, duration: number, grid: number, barTicks: number): Baked {
   const note = loop.notes[index];
   if (note.drum) return loop;
-  return replaced(loop, index, fitted({ ...note, duration: Math.max(duration, grid, 1) }, loop.bars * barTicks));
+  return changed(loop, [index], () => fitted({ ...note, duration: Math.max(duration, grid, 1) }, loop.bars * barTicks));
 }
 
-export const removeNote = (loop: Baked, index: number): Baked => ({
-  ...loop,
-  notes: loop.notes.filter((_, i) => i !== index),
-});
+/** How hard the notes at `indices` are played, 0–1. */
+export const setVelocity = (loop: Baked, indices: number[], velocity: number): Baked =>
+  changed(loop, indices, (note) => ({ ...note, velocity: clamp(velocity, 0, 1) }));
+
+export const removeNotes = (loop: Baked, indices: number[]): Baked =>
+  indices.length ? { ...loop, notes: loop.notes.filter((_, i) => !indices.includes(i)) } : loop;
 
 /** A longer or shorter loop; notes that start past the new end go. */
 export function setBars(loop: Baked, bars: number, barTicks: number): Baked {

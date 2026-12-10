@@ -149,7 +149,7 @@ export function DrumPanel({ setup, onSetup, state, hits, onHit, armed, onArm }: 
                       type="button"
                       className={pad === null ? 'key' : 'key assigned'}
                       disabled={armed === null}
-                      title={pad === null ? undefined : `Pad ${pad + 1}: ${soundLabel(setup.pads[pad].sound)}`}
+                      data-tip={pad === null ? undefined : `Pad ${pad + 1}: ${soundLabel(setup.pads[pad].sound)}`}
                       onClick={() => {
                         if (armed === null) return;
                         onSetup(withKey(setup, armed, code));

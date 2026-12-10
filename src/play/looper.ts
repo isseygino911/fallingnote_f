@@ -9,6 +9,10 @@ export const MIN_BPM = 40;
 export const MAX_BPM = 240;
 /** How many octaves a layer can be played up or down. */
 export const MAX_OCTAVE = 2;
+/** How many semitones a layer can be played up or down, on top of its octaves. */
+export const MAX_SEMITONES = 11;
+/** How much of a new track goes to the reverb, 0–1. */
+export const DEFAULT_REVERB = 0.2;
 
 export interface Layer {
   id: number;
@@ -27,8 +31,14 @@ export interface Layer {
   end: number | null;
   /** played this many octaves up (positive) or down (negative), up to MAX_OCTAVE; 0 as written */
   octave: number;
+  /** played this many semitones up or down as well, up to MAX_SEMITONES */
+  semitones: number;
   /** 0–1, how loud it plays */
   volume: number;
+  /** where it sits between the left speaker (-1) and the right (1) */
+  pan: number;
+  /** 0–1, how much of it goes to the reverb */
+  reverb: number;
   /** the sustain pedal is down: each note rings on to the next bar line */
   pedal: boolean;
   /** what its notes play as; a drum track's hits play its pads */
@@ -42,7 +52,7 @@ export interface Span {
 }
 
 /** A layer's clip as Revert puts it back. */
-type Clip = Pick<Layer, 'from' | 'end' | 'bars' | 'notes'>;
+type Clip = Pick<Layer, 'from' | 'end' | 'bars' | 'notes' | 'drums'>;
 
 /** A track's bars as copied: each bar's notes, ticks from its bar line; null for a bar outside the clip. */
 export interface CopiedTrack {
@@ -51,8 +61,9 @@ export interface CopiedTrack {
   bars: (LoopNote[] | null)[];
 }
 
-/** What Revert puts back; the start bar and region only after a delete, which moved them. */
+/** What Undo and Redo put back; the start bar and region only around a delete, which moved them. */
 interface Arrangement {
+  signature: TimeSignature;
   cuts: number[];
   /** the layers, top to bottom */
   layers: Layer[];
@@ -81,9 +92,17 @@ export interface Pedal {
 
 /**
  * Sounds and shows one loop note as `sound` at audio-context `time`. `seconds`: how long
- * the key is held, as written; with `pedal`, the note sounds on past that.
+ * the key is held, as written; with `pedal`, the note sounds on past that. `track` is
+ * the id of the layer it belongs to.
  */
-export type PlayNote = (note: LoopNote, sound: Sound, seconds: number, time: number, pedal?: Pedal) => void;
+export type PlayNote = (
+  note: LoopNote,
+  sound: Sound,
+  seconds: number,
+  time: number,
+  pedal: Pedal | undefined,
+  track: number,
+) => void;
 
 /** A note the song plays, as heard: `tick` from bar 1, sounding `ticks`, on past its length when the pedal holds it. */
 export interface SongNote {
@@ -127,7 +146,10 @@ function writeOutRepeats(layers: SavedLayer[], barTicks: number): Omit<SavedLaye
     if (!repeat || bars <= layer.bars) return layer;
     const passes = Math.ceil(bars / layer.bars);
     const notes = Array.from({ length: passes }, (_, k) =>
-      layer.notes.map((note) => ({ ...note, tick: note.tick + k * layer.bars * barTicks })),
+      layer.notes.map((note) => ({
+        ...note,
+        tick: note.tick + k * layer.bars * barTicks,
+      })),
     )
       .flat()
       .filter((note) => note.tick < bars * barTicks);
@@ -145,6 +167,10 @@ export class Looper {
   repeat = false;
   /** how loud everything plays, 0–1 */
   master = 1;
+  /** how loud the metronome clicks, 0–1 */
+  clickLevel = 0.5;
+  /** the id of the track a recording goes into; null records a new track */
+  armed: number | null = null;
   /** what the keyboard plays as; a new recording plays as it too */
   keyboardSound: Sound = 'piano';
   recording: Recording = 'off';
@@ -157,9 +183,6 @@ export class Looper {
   region: Span | null = null;
   /** the beat last heard; null while stopped */
   beat: Beat | null = null;
-  /** the metronome runs for the sheet alone, not for loops or a recording */
-  private clicking = false;
-
   private readonly transport = Tone.getTransport();
   private readonly click = new Tone.Synth().toDestination();
   private clickId: number | undefined;
@@ -172,8 +195,10 @@ export class Looper {
   private anchors = [{ tick: 0, pos: 0 }];
   private recordStartId: number | undefined;
   private stepId: number | undefined;
-  /** the arrangement before each change Revert can undo */
+  /** the arrangement before each change Undo can take back */
   private history: Arrangement[] = [];
+  /** the arrangement before each Undo, for Redo; a new change empties it */
+  private undone: Arrangement[] = [];
   /** inside `together`: the changes count as one, already remembered */
   private grouped = false;
   private takes: Take[] = [];
@@ -188,7 +213,7 @@ export class Looper {
     this.click.envelope.decay = 0.04;
     this.click.envelope.sustain = 0;
     this.click.envelope.release = 0.01;
-    this.click.volume.value = -14;
+    this.click.volume.value = this.clickDb;
     this.transport.bpm.value = this.bpm;
     this.applySignature();
   }
@@ -252,7 +277,10 @@ export class Looper {
       for (const note of layer.notes) {
         if (note.tick >= at && note.tick < at + step) {
           const pedal = this.pedalled(layer, note)
-            ? { rings: this.seconds(pedalled(note, barTicks)), fade: PEDAL_FADE }
+            ? {
+                rings: this.seconds(pedalled(note, barTicks)),
+                fade: PEDAL_FADE,
+              }
             : undefined;
           this.playNote(
             this.heard(layer, note),
@@ -260,6 +288,7 @@ export class Looper {
             this.seconds(note.duration),
             time + this.seconds(note.tick - at),
             pedal,
+            layer.id,
           );
         }
       }
@@ -380,17 +409,46 @@ export class Looper {
     return source < first || source >= this.clipEnd(layer) ? null : source - first;
   }
 
-  private remember(marks = false) {
-    if (this.grouped) return;
+  private capture(marks: boolean): Arrangement {
     const clips = new Map(
-      this.layers.map((l): [number, Clip] => [l.id, { from: l.from, end: l.end, bars: l.bars, notes: l.notes }]),
+      this.layers.map((l): [number, Clip] => [
+        l.id,
+        {
+          from: l.from,
+          end: l.end,
+          bars: l.bars,
+          notes: l.notes,
+          drums: l.drums,
+        },
+      ]),
     );
-    this.history.push({
+    return {
+      signature: this.signature,
       cuts: this.cuts,
       layers: [...this.layers],
       marks: marks ? { startBar: this.startBar, region: this.region } : undefined,
       clips,
-    });
+    };
+  }
+
+  /** Keeps the arrangement as it is, for Undo to come back to. */
+  private remember(marks = false) {
+    if (this.grouped) return;
+    this.history.push(this.capture(marks));
+    this.undone = [];
+  }
+
+  private put(arrangement: Arrangement) {
+    if (arrangement.signature !== this.signature) {
+      this.signature = arrangement.signature;
+      this.applySignature();
+    }
+    this.cuts = arrangement.cuts;
+    this.layers = [...arrangement.layers];
+    if (arrangement.marks) Object.assign(this, arrangement.marks);
+    for (const layer of this.layers) Object.assign(layer, arrangement.clips.get(layer.id));
+    if (!this.layers.some((l) => l.id === this.armed)) this.armed = null;
+    this.onChange();
   }
 
   /** Cuts timeline bars (from 0) out; later bars, the start bar and the region move up. */
@@ -401,7 +459,10 @@ export class Looper {
     this.cuts = [...new Set([...this.cuts, ...bars.map((bar) => this.sourceBar(bar))])].sort((a, b) => a - b);
     this.startBar = before(this.startBar);
     if (this.region) {
-      const region = { from: before(this.region.from), to: before(this.region.to) };
+      const region = {
+        from: before(this.region.from),
+        to: before(this.region.to),
+      };
       this.region = region.to > region.from ? region : null;
     }
     this.onChange();
@@ -489,12 +550,20 @@ export class Looper {
     const first = Math.min(layer.from / barTicks, ...pieces.map((piece) => piece.at));
     // the clip now starts at `first`: its notes move along by the bars it grew at the front
     const grown = layer.from / barTicks - first;
-    const notes = layer.notes.map((note) => ({ ...note, tick: note.tick + grown * barTicks }));
+    const notes = layer.notes.map((note) => ({
+      ...note,
+      tick: note.tick + grown * barTicks,
+    }));
     const landing = new Set(pieces.map((piece) => piece.at - first));
     const vacated = new Set(left.map((bar) => bar - first).filter((bar) => !landing.has(bar)));
     let kept = [
       ...notes.filter((note) => !landing.has(barOf(note)) && !vacated.has(barOf(note))),
-      ...pieces.flatMap((piece) => piece.notes.map((note) => ({ ...note, tick: note.tick + (piece.at - first) * barTicks }))),
+      ...pieces.flatMap((piece) =>
+        piece.notes.map((note) => ({
+          ...note,
+          tick: note.tick + (piece.at - first) * barTicks,
+        })),
+      ),
     ];
     let start = first;
     let bars = Math.max(layer.bars + grown, last - first + 1);
@@ -505,7 +574,10 @@ export class Looper {
     if (lead) {
       start += lead;
       bars -= lead;
-      kept = kept.map((note) => ({ ...note, tick: note.tick - lead * barTicks }));
+      kept = kept.map((note) => ({
+        ...note,
+        tick: note.tick - lead * barTicks,
+      }));
     }
     layer.from = start * barTicks;
     layer.bars = bars;
@@ -613,6 +685,10 @@ export class Looper {
     return this.history.length > 0;
   }
 
+  get canRedo() {
+    return this.undone.length > 0;
+  }
+
   /** Makes the changes `change` makes count as one, which Revert undoes at once. */
   together(change: () => void) {
     this.remember();
@@ -637,16 +713,20 @@ export class Looper {
     this.onChange();
   }
 
-  /** Undoes the last delete, move, trim, copy or paste, of bars, a track, a track's section or a track's place. */
+  /** Undoes the last change to the tracks: a recording, an edit of notes, or a delete, move, trim, copy or paste. */
   revert() {
     const last = this.history.pop();
     if (!last) return;
-    this.cuts = last.cuts;
-    // a track recorded since goes last; one deleted since comes back
-    this.layers = [...last.layers, ...this.layers.filter((l) => !last.layers.includes(l))];
-    if (last.marks) Object.assign(this, last.marks);
-    for (const layer of this.layers) Object.assign(layer, last.clips.get(layer.id));
-    this.onChange();
+    this.undone.push(this.capture(!!last.marks));
+    this.put(last);
+  }
+
+  /** Makes the change the last Undo took back again. */
+  redo() {
+    const next = this.undone.pop();
+    if (!next) return;
+    this.history.push(this.capture(!!next.marks));
+    this.put(next);
   }
 
   /** Play starts from timeline bar `bar`. */
@@ -677,7 +757,12 @@ export class Looper {
     Tone.getDraw().schedule(() => {
       // a beat queued just before Stop all arrives after it
       if (!this.running) return;
-      this.beat = { bar: Math.floor(heard / barTicks) + 1, beat: beat + 1, countIn, left };
+      this.beat = {
+        bar: Math.floor(heard / barTicks) + 1,
+        beat: beat + 1,
+        countIn,
+        left,
+      };
       this.onChange();
     }, time);
   };
@@ -698,16 +783,65 @@ export class Looper {
     this.onChange();
   }
 
-  /** Locked while there is a layer or a recording: they are in the old meter. */
+  /** Locked while recording: the take is counted in bars of the meter it began in. */
   get signatureLocked() {
-    return this.layers.length > 0 || this.recording !== 'off';
+    return this.recording !== 'off';
   }
 
+  /**
+   * Changes the meter. The notes stay where they are in time and the bar lines
+   * move under them: each clip grows to whole bars of the new meter, its trim
+   * and the bars deleted from the song made real first.
+   */
   setSignature(signature: TimeSignature) {
-    if (this.signatureLocked) return;
+    if (this.signatureLocked || signature === this.signature) return;
+    this.remember(true);
+    const old = this.meter.barTicks;
+    this.writeOutCuts();
     this.signature = signature;
     this.applySignature();
+    const bar = this.meter.barTicks;
+    for (const layer of this.layers) {
+      const length = layer.bars * old;
+      const from = Math.floor(layer.from / bar) * bar;
+      const into = layer.from - from;
+      layer.notes = layer.notes.map((note) => ({
+        ...note,
+        tick: note.tick + into,
+      }));
+      layer.from = from;
+      layer.bars = Math.ceil((into + length) / bar);
+    }
+    this.startBar = Math.floor((this.startBar * old) / bar);
+    this.region = null;
     this.onChange();
+  }
+
+  /**
+   * Makes the song as heard the song as kept: each clip loses its bars cut from
+   * the timeline and those past its trim, and nothing is cut or trimmed any more.
+   */
+  private writeOutCuts() {
+    const { barTicks } = this.meter;
+    for (const layer of this.layers) {
+      const first = layer.from / barTicks;
+      const end = this.clipEnd(layer);
+      const start = this.timelineBar(first);
+      layer.notes = layer.notes.flatMap((note) => {
+        const bar = first + Math.floor(note.tick / barTicks);
+        if (bar >= end || this.cuts.includes(bar)) return [];
+        return [
+          {
+            ...note,
+            tick: (this.timelineBar(bar) - start) * barTicks + (note.tick % barTicks),
+          },
+        ];
+      });
+      layer.from = start * barTicks;
+      layer.bars = Math.max(1, this.timelineBar(end) - start);
+      layer.end = null;
+    }
+    this.cuts = [];
   }
 
   setQuantize(quantize: Quantize) {
@@ -733,29 +867,19 @@ export class Looper {
     this.onChange();
   }
 
+  /** How loud the metronome clicks, 0–1. */
+  setClickLevel(level: number) {
+    this.clickLevel = Math.min(1, Math.max(0, level));
+    this.click.volume.value = this.clickDb;
+    this.onChange();
+  }
+
+  private get clickDb() {
+    return Tone.gainToDb(this.clickLevel) - 8;
+  }
+
   setCountIn(on: boolean) {
     this.countIn = on;
-    this.onChange();
-  }
-
-  /**
-   * Starts the metronome from bar 1 at once, for playing along to while writing the sheet.
-   * Does nothing while loops or a recording keep time already.
-   */
-  startClick() {
-    if (this.running) return;
-    this.startTransport(0, Tone.immediate());
-    this.clicking = true;
-    this.onChange();
-  }
-
-  /** Stops the metronome `startClick` started, if nothing else has begun to use the beat since. */
-  stopClick() {
-    if (!this.clicking) return;
-    this.clicking = false;
-    if (this.recording !== 'off' || this.layers.some((layer) => layer.playing)) return;
-    this.stopTransport();
-    this.beat = null;
     this.onChange();
   }
 
@@ -797,7 +921,13 @@ export class Looper {
   /** A note started sounding; `pitch` as heard. */
   noteOn(pitch: number, velocity: number) {
     if (this.recording === 'off') return;
-    this.takes.push({ pitch, drum: false, velocity, start: this.nowTick(), end: null });
+    this.takes.push({
+      pitch,
+      drum: false,
+      velocity,
+      start: this.nowTick(),
+      end: null,
+    });
   }
 
   /** A drum pad (from 0) was hit. */
@@ -816,8 +946,9 @@ export class Looper {
 
   /**
    * Ends the recording; during the count-in it is a cancel. What was played
-   * becomes a layer of whole bars, playing from now on, its clip one pass
-   * where it was played.
+   * goes into the armed track, over what it holds there, or with none armed
+   * becomes a layer of whole bars, its clip one pass where it was played.
+   * Either plays from now on.
    */
   done() {
     if (this.recording === 'off') return;
@@ -827,8 +958,81 @@ export class Looper {
     this.endRecording();
     if (baked) {
       const recorded = this.sourceBar(Math.floor(this.position(this.recordFrom, false) / barTicks));
-      this.addLayer(baked, { from: recorded * barTicks, playing: true, sound: this.keyboardSound });
+      const armed = this.layers.find((l) => l.id === this.armed);
+      this.remember();
+      if (armed) this.overdub(armed, baked, recorded);
+      else
+        this.addLayer(baked, {
+          from: recorded * barTicks,
+          playing: true,
+          sound: this.keyboardSound,
+        });
     }
+    this.onChange();
+  }
+
+  /** Adds a take's notes to a layer from source bar `at`, beside the notes it has; its clip grows to hold them. */
+  private overdub(layer: Layer, { bars, notes }: Baked, at: number) {
+    const { barTicks } = this.meter;
+    const empty = !layer.notes.length;
+    const first = empty ? at : Math.min(layer.from / barTicks, at);
+    const grown = empty ? 0 : layer.from / barTicks - first;
+    const moved = (list: LoopNote[], by: number) =>
+      by ? list.map((note) => ({ ...note, tick: note.tick + by * barTicks })) : list;
+    layer.notes = [...moved(empty ? [] : layer.notes, grown), ...moved(notes, at - first)].sort((a, b) => a.tick - b.tick);
+    layer.bars = empty ? bars : Math.max(layer.bars + grown, at - first + bars);
+    layer.from = first * barTicks;
+    if (layer.end !== null) layer.end = empty ? null : Math.max(layer.end, at + bars);
+    layer.drums = layer.notes.every((note) => note.drum);
+    layer.playing = true;
+  }
+
+  /** A new empty track of one bar at the start bar, armed for the next recording; `drums` for a drum track. */
+  addTrack(drums: boolean) {
+    this.remember();
+    const layer = this.addLayer(
+      { bars: 1, notes: [] },
+      {
+        from: this.sourceBar(this.startBar) * this.meter.barTicks,
+        sound: this.keyboardSound,
+        drums,
+      },
+    );
+    this.armed = layer.id;
+    this.onChange();
+  }
+
+  /** Recording goes into track `id`; null, or the armed one again, records a new track. */
+  arm(id: number | null) {
+    this.armed = id === this.armed ? null : id;
+    this.onChange();
+  }
+
+  /** A copy of a layer, right below it. */
+  duplicateLayer(id: number) {
+    const layer = this.layers.find((l) => l.id === id);
+    if (!layer) return;
+    this.remember();
+    const { id: _, name, playing, ...rest } = layer;
+    const copy = this.addLayer(rest, { ...rest, name: `${name} copy` });
+    this.layers = this.layers.filter((l) => l !== copy);
+    this.layers.splice(this.layers.indexOf(layer) + 1, 0, copy);
+    this.onChange();
+  }
+
+  /** Snaps where a layer's notes start to the quantize grid; nothing with quantize off. */
+  quantizeLayer(id: number) {
+    const layer = this.layers.find((l) => l.id === id);
+    const grid = this.grid;
+    if (!layer || !grid) return;
+    const last = layer.bars * this.meter.barTicks - grid;
+    const notes = layer.notes.map((note) => {
+      const tick = Math.min(last, Math.round(note.tick / grid) * grid);
+      return tick === note.tick ? note : { ...note, tick };
+    });
+    if (notes.every((note, i) => note === layer.notes[i])) return;
+    this.remember();
+    layer.notes = notes;
     this.onChange();
   }
 
@@ -840,14 +1044,10 @@ export class Looper {
   }
 
   /** A new layer, stopped and from bar 1 unless `saved` says otherwise. */
-  private addLayer(
-    { bars, notes }: Baked,
-    saved?: Partial<
-      Pick<Layer, 'name' | 'muted' | 'solo' | 'from' | 'end' | 'octave' | 'volume' | 'pedal' | 'sound' | 'playing'>
-    >,
-  ): Layer {
+  private addLayer({ bars, notes }: Baked, saved?: Partial<Omit<Layer, 'id' | 'bars' | 'notes'>>): Layer {
     const id = ++this.lastId;
-    const drums = notes.every((note) => note.drum);
+    // an empty track is what it was made as
+    const drums = notes.length ? notes.every((note) => note.drum) : (saved?.drums ?? false);
     const layer: Layer = {
       id,
       name: `${drums ? 'Drums' : 'Loop'} ${id}`,
@@ -857,7 +1057,11 @@ export class Looper {
       from: 0,
       end: null,
       octave: 0,
+      semitones: 0,
       volume: 1,
+      pan: 0,
+      // drums play dry until asked otherwise
+      reverb: drums ? 0 : DEFAULT_REVERB,
       pedal: false,
       sound: 'piano',
       ...saved,
@@ -869,24 +1073,39 @@ export class Looper {
     return layer;
   }
 
-  /** New notes or length for a layer; heard from the next bar, without restarting it. */
-  setLoop(id: number, { bars, notes }: Baked) {
+  /** New notes or length for a layer; heard from the next bar, without restarting it. `step` makes it one Undo takes back. */
+  setLoop(id: number, { bars, notes }: Baked, step = false) {
+    if (step) this.remember();
     this.change(id, (layer) => {
       layer.bars = bars;
       layer.notes = notes;
     });
   }
 
-  /** A layer's note as it sounds: moved by the layer's octave (drum hits stay) and played at its volume. */
+  /** A layer's note as it sounds: moved by the layer's octave and semitones (drum hits stay). Its volume is the desk's to apply. */
   heard(layer: Layer, note: LoopNote): LoopNote {
-    const pitch = note.drum ? note.pitch : note.pitch + 12 * layer.octave;
-    const velocity = note.velocity * layer.volume;
-    return pitch === note.pitch && velocity === note.velocity ? note : { ...note, pitch, velocity };
+    const pitch = note.drum ? note.pitch : note.pitch + 12 * layer.octave + layer.semitones;
+    return pitch === note.pitch ? note : { ...note, pitch };
   }
 
   /** Plays a layer an octave lower (-1) or higher (1), no further than MAX_OCTAVE either way. */
   shiftOctave(id: number, step: -1 | 1) {
     this.change(id, (layer) => (layer.octave = Math.max(-MAX_OCTAVE, Math.min(MAX_OCTAVE, layer.octave + step))));
+  }
+
+  /** Plays a layer a semitone lower (-1) or higher (1), no further than MAX_SEMITONES either way. */
+  shiftSemitones(id: number, step: -1 | 1) {
+    this.change(id, (layer) => (layer.semitones = Math.max(-MAX_SEMITONES, Math.min(MAX_SEMITONES, layer.semitones + step))));
+  }
+
+  /** Where a layer sits between the left speaker (-1) and the right (1). */
+  setPan(id: number, pan: number) {
+    this.change(id, (layer) => (layer.pan = Math.max(-1, Math.min(1, pan))));
+  }
+
+  /** How much of a layer goes to the reverb, 0–1. */
+  setReverb(id: number, amount: number) {
+    this.change(id, (layer) => (layer.reverb = Math.max(0, Math.min(1, amount))));
   }
 
   /** How loud a layer plays, 0–1. */
@@ -900,7 +1119,7 @@ export class Looper {
 
   /** Sounds a layer's note now, as the piano roll places it; heard even on a muted layer. */
   preview(layer: Layer, note: LoopNote) {
-    this.playNote(this.heard(layer, note), layer.sound, this.seconds(note.duration), Tone.immediate());
+    this.playNote(this.heard(layer, note), layer.sound, this.seconds(note.duration), Tone.immediate(), undefined, layer.id);
   }
 
   /** What a layer's notes play as. */
@@ -945,19 +1164,7 @@ export class Looper {
       startBar: this.startBar,
       region: this.region,
       keyboardSound: this.keyboardSound,
-      layers: this.layers.map(({ name, bars, notes, muted, solo, from, end, octave, volume, pedal, sound }) => ({
-        name,
-        bars,
-        notes,
-        muted,
-        solo,
-        from,
-        end,
-        octave,
-        volume,
-        pedal,
-        sound,
-      })),
+      layers: this.layers.map(({ id: _, playing, ...layer }) => layer),
     };
   }
 
@@ -969,6 +1176,8 @@ export class Looper {
     this.startBar = startBar;
     this.region = region;
     this.history = [];
+    this.undone = [];
+    this.armed = null;
     this.bpm = bpm;
     this.transport.bpm.value = bpm;
     this.signature = signature;
@@ -1017,6 +1226,7 @@ export class Looper {
     const layer = this.layers.find((l) => l.id === id);
     if (!layer) return;
     this.remember();
+    if (this.armed === id) this.armed = null;
     this.layers = this.layers.filter((l) => l !== layer);
     this.onChange();
   }

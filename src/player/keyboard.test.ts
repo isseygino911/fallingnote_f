@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_PITCH, isBlackKey, keyLayout, onKeyboard } from './keyboard.ts';
+import { FIRST_PITCH, isBlackKey, keyLayout, onKeyboard, pitchAt } from './keyboard.ts';
 
 const WIDTH = 1040; // 52 white keys of 20
 const key = (pitch: number) => keyLayout(WIDTH)[pitch - FIRST_PITCH];
@@ -48,6 +48,37 @@ describe('isBlackKey', () => {
     expect(blackInOctave).toEqual([1, 3, 6, 8, 10]);
     expect(isBlackKey(22)).toBe(true);
     expect(isBlackKey(108)).toBe(false);
+  });
+});
+
+describe('pitchAt', () => {
+  const keys = keyLayout(520); // white keys of 10
+  const c4ToD4 = 240;
+  const eToF = 260;
+
+  it('finds A0 at the left end', () => {
+    expect(pitchAt(keys, 5, true)).toBe(21);
+    expect(pitchAt(keys, 5, false)).toBe(21);
+  });
+
+  it('finds middle C in the middle of the 24th white key', () => {
+    expect(pitchAt(keys, 23 * 10 + 5, true)).toBe(60);
+    expect(pitchAt(keys, 23 * 10 + 5, false)).toBe(60);
+  });
+
+  it('finds the black key on a boundary only when onBlacks', () => {
+    expect(pitchAt(keys, c4ToD4, true)).toBe(61);
+    expect(pitchAt(keys, c4ToD4, false)).toBe(62);
+  });
+
+  it('finds the white key where no black key sits between two whites', () => {
+    expect(pitchAt(keys, eToF, true)).toBe(65);
+  });
+
+  it('is null off either end', () => {
+    expect(pitchAt(keys, -1, true)).toBeNull();
+    expect(pitchAt(keys, 520, false)).toBeNull();
+    expect(pitchAt(keys, 600, true)).toBeNull();
   });
 });
 

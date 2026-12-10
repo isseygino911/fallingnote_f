@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PAD_COUNT } from './drumKits.ts';
-import { addNote, moveNote, removeNote, resizeNote, setBars, snap } from './loopEdit.ts';
+import { addNote, moveNotes, removeNotes, resizeNote, setBars, setVelocity, snap } from './loopEdit.ts';
 import type { Baked, LoopNote } from './loops.ts';
 import { HIGHEST, LOWEST } from './sheet.ts';
 
@@ -62,33 +62,50 @@ describe('addNote', () => {
   });
 });
 
-describe('moveNote', () => {
+describe('moveNotes', () => {
   it('moves a note in time and pitch, and touches nothing else', () => {
-    const result = edit(LOOP, (loop) => moveNote(loop, 1, 480, 65, BAR));
+    const result = edit(LOOP, (loop) => moveNotes(loop, [1], 96, 1, BAR));
     expect(result.notes[1]).toEqual(piano({ tick: 480, pitch: 65 }));
-    expect(result.notes[0]).toEqual(LOOP.notes[0]);
-    expect(result.notes[2]).toEqual(LOOP.notes[2]);
+    expect(result.notes[0]).toBe(LOOP.notes[0]);
+    expect(result.notes[2]).toBe(LOOP.notes[2]);
     expect(result.notes).toHaveLength(3);
   });
 
+  it('moves several notes by the same amount', () => {
+    const result = edit(LOOP, (loop) => moveNotes(loop, [0, 1], 96, -2, BAR));
+    expect(result.notes.slice(0, 2)).toEqual([piano({ tick: 96, pitch: 58 }), piano({ tick: 480, pitch: 62 })]);
+  });
+
   it('clamps the tick into the loop and cuts the duration to fit', () => {
-    expect(moveNote(LOOP, 1, -50, 64, BAR).notes[1]).toMatchObject({ tick: 0 });
-    expect(moveNote(LOOP, 0, 5000, 60, BAR).notes[0]).toMatchObject({ tick: BAR - 1, duration: 1 });
-    expect(moveNote(LOOP, 0, 700, 60, BAR).notes[0]).toMatchObject({ tick: 700, duration: 68 });
+    expect(moveNotes(LOOP, [1], -5000, 0, BAR).notes[1]).toMatchObject({ tick: 0 });
+    expect(moveNotes(LOOP, [0], 5000, 0, BAR).notes[0]).toMatchObject({ tick: BAR - 1, duration: 1 });
+    expect(moveNotes(LOOP, [0], 700, 0, BAR).notes[0]).toMatchObject({ tick: 700, duration: 68 });
   });
 
   it('clamps a piano pitch to the keyboard', () => {
-    expect(moveNote(LOOP, 0, 0, 0, BAR).notes[0].pitch).toBe(LOWEST);
-    expect(moveNote(LOOP, 0, 0, 127, BAR).notes[0].pitch).toBe(HIGHEST);
+    expect(moveNotes(LOOP, [0], 0, -100, BAR).notes[0].pitch).toBe(LOWEST);
+    expect(moveNotes(LOOP, [0], 0, 100, BAR).notes[0].pitch).toBe(HIGHEST);
   });
 
   it('clamps a drum pitch to the pads', () => {
-    expect(moveNote(LOOP, 2, 96, -3, BAR).notes[2].pitch).toBe(0);
-    expect(moveNote(LOOP, 2, 96, 40, BAR).notes[2].pitch).toBe(PAD_COUNT - 1);
+    expect(moveNotes(LOOP, [2], 0, -6, BAR).notes[2].pitch).toBe(0);
+    expect(moveNotes(LOOP, [2], 0, 40, BAR).notes[2].pitch).toBe(PAD_COUNT - 1);
   });
 
-  it('leaves the loop as it was when tick and pitch are unchanged', () => {
-    expect(moveNote(LOOP, 1, 384, 64, BAR)).toBe(LOOP);
+  it('leaves the loop as it was when nothing moves', () => {
+    expect(moveNotes(LOOP, [1], 0, 0, BAR)).toBe(LOOP);
+  });
+});
+
+describe('setVelocity', () => {
+  it('sets how hard the chosen notes are played, within 0–1', () => {
+    const result = edit(LOOP, (loop) => setVelocity(loop, [0, 2], 0.3));
+    expect(result.notes.map((note) => note.velocity)).toEqual([0.3, 0.8, 0.3]);
+    expect(setVelocity(LOOP, [0], 4).notes[0].velocity).toBe(1);
+  });
+
+  it('leaves the loop as it was when the velocity is unchanged', () => {
+    expect(setVelocity(LOOP, [0], 0.8)).toBe(LOOP);
   });
 });
 
@@ -117,11 +134,14 @@ describe('resizeNote', () => {
   });
 });
 
-describe('removeNote', () => {
-  it('removes the note and keeps the others in order', () => {
-    const result = edit(LOOP, (loop) => removeNote(loop, 1));
-    expect(result.bars).toBe(1);
-    expect(result.notes).toEqual([LOOP.notes[0], LOOP.notes[2]]);
+describe('removeNotes', () => {
+  it('removes the notes and keeps the others in order', () => {
+    const result = edit(LOOP, (loop) => removeNotes(loop, [0, 2]));
+    expect(result.notes).toEqual([LOOP.notes[1]]);
+  });
+
+  it('leaves the loop as it was with none to remove', () => {
+    expect(removeNotes(LOOP, [])).toBe(LOOP);
   });
 });
 

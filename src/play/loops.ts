@@ -48,6 +48,8 @@ export interface LoopNote {
   pitch: number;
   drum: boolean;
   velocity: number;
+  /** written on the sheet as the flat of the key above, not the sharp of the one below; black keys only */
+  flat?: boolean;
 }
 
 export interface Baked {

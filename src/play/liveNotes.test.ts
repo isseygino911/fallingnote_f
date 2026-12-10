@@ -91,13 +91,6 @@ describe('LiveNotes', () => {
       expect(live.frame(3).voices).toEqual(['loop', 'loop']);
     });
 
-    it('gives a sheet note the sheet voice at any pitch', () => {
-      const live = new LiveNotes(5);
-      live.press(48, 1, 0, 'sheet');
-      live.press(72, 1, 1, 'sheet');
-      live.release(48, 2, 'sheet');
-      expect(live.frame(3).voices).toEqual(['sheet', 'sheet']);
-    });
 
     it('lists a voice for each note, in the order of the notes', () => {
       const live = new LiveNotes(5);
@@ -142,39 +135,10 @@ describe('LiveNotes', () => {
     });
   });
 
-  describe('live and sheet notes at the same pitch', () => {
-    it('does not end the sheet note when the live key is released', () => {
-      const live = new LiveNotes(5);
-      live.press(60, 1, 0, 'sheet');
-      live.press(60, 1, 0);
-      live.release(60, 1);
-      const { notes, voices } = live.frame(2);
-      expect(notes[voices.indexOf('sheet')]).toEqual({ t: 2, d: 2, p: 60, v: 1 });
-    });
-
-    it('does not end the live note when the sheet note is released', () => {
-      const live = new LiveNotes(5);
-      live.press(60, 1, 0);
-      live.press(60, 1, 0, 'sheet');
-      live.release(60, 1, 'sheet');
-      expect(live.held()).toEqual([60]);
-      const { notes, voices } = live.frame(2);
-      expect(notes[voices.indexOf('R')]).toEqual({ t: 2, d: 2, p: 60, v: 1 });
-    });
-  });
-
   it('leaves loop notes out of held', () => {
     const live = new LiveNotes(5);
     live.press(60, 1, 0, 'loop');
     live.press(64, 1, 0);
-    expect(live.held()).toEqual([64]);
-  });
-
-  it('leaves sheet notes out of held', () => {
-    const live = new LiveNotes(5);
-    live.press(60, 1, 0, 'sheet');
-    live.press(64, 1, 0);
-    live.press(67, 1, 0, 'loop');
     expect(live.held()).toEqual([64]);
   });
 });

@@ -22,8 +22,6 @@ export interface Sheet {
   notes: SheetNote[];
 }
 
-export const EMPTY_SHEET: Sheet = { bpm: 90, signature: '4/4', notes: [] };
-
 /** 1 is the treble staff, from middle C up; 2 the bass. */
 export const staffOf = (pitch: number): 1 | 2 => (pitch >= MIDDLE_C ? 1 : 2);
 
@@ -49,12 +47,6 @@ export const noteEnd = (note: SheetNote) => note.start + note.length;
 
 /** Where the sheet's last note ends; 0 when it has none. */
 export const sheetEnd = (sheet: Sheet) => Math.max(0, ...sheet.notes.map(noteEnd));
-
-/** The bar line a new take starts on: after the bar the last note ends in. */
-export function nextTakeStart(sheet: Sheet): number {
-  const bar = barLength(sheet.signature);
-  return Math.ceil(sheetEnd(sheet) / bar) * bar;
-}
 
 /**
  * Sorted, every note at least a sixteenth long and on the keyboard, and none running into the
@@ -138,8 +130,6 @@ export function untie(sheet: Sheet, id: string, at: number): Sheet {
   const second = { ...note, id: nextId(sheet), start: at, length: noteEnd(note) - at };
   return withNotes(sheet, [...sheet.notes.map((n) => (n === note ? { ...n, length: at - n.start } : n)), second]);
 }
-
-export const clearSheet = (sheet: Sheet): Sheet => ({ ...sheet, notes: [] });
 
 /**
  * Empties sixteenths `from` to `to` on `staff`: a note starting before is cut at `from`, one

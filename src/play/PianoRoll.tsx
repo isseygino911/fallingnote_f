@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../Icon.tsx';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { noteName } from '../shared/key.ts';
-import { History } from './history.ts';
-import { addNote, moveNote, removeNote, resizeNote, setBars, snap } from './loopEdit.ts';
+import { addNote, moveNotes, removeNotes, resizeNote, setBars, setVelocity, snap } from './loopEdit.ts';
 import { trackColor } from './LoopBar.tsx';
 import type { Layer, Looper } from './looper.ts';
 import type { Baked } from './loops.ts';
@@ -21,14 +21,27 @@ const EDGE = 8;
 const NEW_VELOCITY = 0.8;
 
 interface Drag {
+  /** the pressed note is moved with the selection or resized, or a box is drawn over notes to select */
+  mode: 'move' | 'resize' | 'box';
+  /** the note pressed; -1 for a box */
   index: number;
-  mode: 'move' | 'resize';
+  /** the notes a move takes along */
+  moving: number[];
   /** the loop the drag changes: as it was, or with the note the press added */
   base: Baked;
-  /** the loop as the drag has made it so far */
-  next: Baked;
   x: number;
   y: number;
+  /** where a box began */
+  tick: number;
+  pitch: number;
+}
+
+/** A box drawn over the notes, in ticks and pitches. */
+interface Box {
+  from: number;
+  to: number;
+  low: number;
+  high: number;
 }
 
 /** The pitches shown, highest first: the pads for drums, else the notes' span with room around it. */
@@ -44,7 +57,11 @@ function rowsFor(layer: Layer, notes: Baked['notes'], pads: string[]): number[] 
   return Array.from({ length: high - low + 1 }, (_, i) => high - i);
 }
 
-/** Edits one loop layer's notes: click to add, drag to move, drag the right end to resize, Delete or right-click to remove. */
+/**
+ * Edits one loop layer's notes: click to add, drag to move, drag the right end to resize, Delete or
+ * right-click to remove. ⇧-click adds a note to the selection and ⇧-drag boxes several, which then
+ * move, delete and take a velocity together. Every edit is a step of the tracks' Undo.
+ */
 export function PianoRoll({
   looper,
   layer,
@@ -57,54 +74,66 @@ export function PianoRoll({
   pads: string[];
   onClose: () => void;
 }) {
-  const history = useMemo(() => new History<Baked>({ bars: layer.bars, notes: layer.notes }), [layer.id]);
-  const [, changed] = useReducer((n: number) => n + 1, 0);
-  const [draft, setDraft] = useState<Baked | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [box, setBox] = useState<Box | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** the loop before an edit still being made, as a drag or the velocity slider makes it */
+  const before = useRef<Baked | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const loop = draft ?? history.present;
+  const loop: Baked = { bars: layer.bars, notes: layer.notes };
   const { barTicks, grid } = looper;
   const length = loop.bars * barTicks;
   // kept while dragging, so rows do not shift under the pointer
   const rowsRef = useRef<number[]>([]);
-  if (!draft) rowsRef.current = rowsFor(layer, loop.notes, pads);
+  if (!drag.current) rowsRef.current = rowsFor(layer, loop.notes, pads);
   const rows = rowsRef.current;
   const top = rows[0];
+  // an undo elsewhere may have taken selected notes away
+  const chosen = selected.filter((index) => index < loop.notes.length);
 
   // opens scrolled to the middle of the notes
   useEffect(() => {
-    const pitches = history.present.notes.map((n) => n.pitch);
+    const pitches = layer.notes.map((n) => n.pitch);
     const el = body.current;
     if (!el || !pitches.length) return;
     const middle = (Math.max(...pitches) + Math.min(...pitches)) / 2;
     el.scrollTop = (top - middle) * ROW - el.clientHeight / 2;
-  }, [history]);
+  }, [layer.id]);
 
-  const apply = (next: Baked) => looper.setLoop(layer.id, next);
+  /** Shows and plays `next` while an edit is being made; `finish` makes it a step. */
+  const apply = (next: Baked) => {
+    before.current ??= loop;
+    looper.setLoop(layer.id, next);
+  };
+  /** Makes what `apply` has done since the edit began one step of Undo. */
+  const finish = () => {
+    const from = before.current;
+    before.current = null;
+    const made: Baked = { bars: layer.bars, notes: layer.notes };
+    if (!from || (from.bars === made.bars && from.notes === made.notes)) return;
+    looper.setLoop(layer.id, from);
+    looper.setLoop(layer.id, made, true);
+  };
   const commit = (next: Baked) => {
-    if (next === history.present) return;
-    history.push(next);
-    apply(next);
-    changed();
+    if (next !== loop) looper.setLoop(layer.id, next, true);
   };
-  const step = (go: 'undo' | 'redo') => {
-    history[go]();
-    apply(history.present);
-    setSelected(null);
-    changed();
+  const step = (go: 'revert' | 'redo') => {
+    looper[go]();
+    setSelected([]);
   };
-  const remove = (index: number) => {
-    setSelected(null);
-    commit(removeNote(history.present, index));
+  const remove = (indices: number[]) => {
+    setSelected([]);
+    commit(removeNotes(loop, indices));
   };
 
   // keys act only while the editor has focus, as on the sheet
   const keyDown = (e: ReactKeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return;
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) remove(selected);
-    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') step(e.shiftKey ? 'redo' : 'undo');
+    const command = e.metaKey || e.ctrlKey;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && chosen.length) remove(chosen);
+    else if (command && e.key.toLowerCase() === 'z') step(e.shiftKey ? 'redo' : 'revert');
+    else if (command && e.key.toLowerCase() === 'a') setSelected(loop.notes.map((_, i) => i));
     else if (e.key === 'Escape') onClose();
     else return;
     e.preventDefault();
@@ -112,24 +141,36 @@ export function PianoRoll({
 
   /** Where the pointer is, in ticks and as a row's pitch. */
   const at = (e: ReactPointerEvent) => {
-    const box = svg.current!.getBoundingClientRect();
-    const tick = ((e.clientX - box.left) / box.width) * length;
-    const row = Math.min(rows.length - 1, Math.max(0, Math.floor((e.clientY - box.top) / ROW)));
-    return { tick, pitch: rows[row], box };
+    const rect = svg.current!.getBoundingClientRect();
+    const tick = ((e.clientX - rect.left) / rect.width) * length;
+    const row = Math.min(rows.length - 1, Math.max(0, Math.floor((e.clientY - rect.top) / ROW)));
+    return { tick, pitch: rows[row], rect };
   };
 
   const press = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
-    const { tick, pitch, box } = at(e);
+    const { tick, pitch, rect } = at(e);
     const hit = (e.target as Element).getAttribute('data-index');
-    let index: number;
-    let mode: Drag['mode'];
-    let base = history.present;
+    const pressed = { x: e.clientX, y: e.clientY, tick, pitch };
+    e.currentTarget.closest('section')?.focus();
+    e.currentTarget.setPointerCapture(e.pointerId);
     if (hit !== null) {
-      index = Number(hit);
-      const note = base.notes[index];
-      const end = box.left + ((note.tick + note.duration) / length) * box.width;
-      mode = !note.drum && end - e.clientX <= EDGE ? 'resize' : 'move';
+      const index = Number(hit);
+      const note = loop.notes[index];
+      const end = rect.left + ((note.tick + note.duration) / length) * rect.width;
+      const mode = !note.drum && end - e.clientX <= EDGE ? 'resize' : 'move';
+      // ⇧ adds the note to the selection or takes it out; a note outside the selection becomes it
+      const moving = e.shiftKey
+        ? chosen.includes(index)
+          ? chosen.filter((i) => i !== index)
+          : [...chosen, index]
+        : chosen.includes(index)
+          ? chosen
+          : [index];
+      setSelected(moving);
+      drag.current = { ...pressed, mode, index, moving, base: loop };
+    } else if (e.shiftKey) {
+      drag.current = { ...pressed, mode: 'box', index: -1, moving: [], base: loop };
     } else {
       // a click on an empty spot adds a note there, and dragging on draws out its length
       const start = grid > 1 ? Math.floor(tick / grid) * grid : Math.floor(tick);
@@ -140,46 +181,57 @@ export function PianoRoll({
         drum: layer.drums,
         velocity: NEW_VELOCITY,
       };
-      base = addNote(base, note, barTicks);
-      index = base.notes.length - 1;
-      mode = 'resize';
-      setDraft(base);
+      const base = addNote(loop, note, barTicks);
+      const index = base.notes.length - 1;
       apply(base);
       looper.preview(layer, base.notes[index]);
+      setSelected([index]);
+      drag.current = { ...pressed, mode: 'resize', index, moving: [index], base };
     }
-    setSelected(index);
-    e.currentTarget.closest('section')?.focus();
-    drag.current = { index, mode, base, next: base, x: e.clientX, y: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const move = (e: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (!d) return;
+    const here = at(e);
+    if (d.mode === 'box') {
+      const drawn = {
+        from: Math.min(d.tick, here.tick),
+        to: Math.max(d.tick, here.tick),
+        low: Math.min(d.pitch, here.pitch),
+        high: Math.max(d.pitch, here.pitch),
+      };
+      setBox(drawn);
+      setSelected(
+        loop.notes.flatMap((n, i) =>
+          n.pitch >= drawn.low && n.pitch <= drawn.high && n.tick < drawn.to && n.tick + n.duration > drawn.from ? [i] : [],
+        ),
+      );
+      return;
+    }
     const note = d.base.notes[d.index];
-    let next: Baked;
     if (d.mode === 'resize') {
       // the end follows the pointer
-      next = resizeNote(d.base, d.index, snap(at(e).tick - note.tick, grid), grid, barTicks);
-    } else {
-      const ticks = ((e.clientX - d.x) / svg.current!.getBoundingClientRect().width) * length;
-      const rowsMoved = Math.round((e.clientY - d.y) / ROW);
-      next = moveNote(d.base, d.index, snap(note.tick + ticks, grid), note.pitch - rowsMoved, barTicks);
-      if (next.notes[d.index].pitch !== d.next.notes[d.index].pitch) looper.preview(layer, next.notes[d.index]);
+      apply(resizeNote(d.base, d.index, snap(here.tick - note.tick, grid), grid, barTicks));
+      return;
     }
-    d.next = next;
-    setDraft(next);
+    const ticks = ((e.clientX - d.x) / here.rect.width) * length;
+    const rowsMoved = Math.round((e.clientY - d.y) / ROW);
+    // the pressed note lands on the grid and the others keep their distance from it
+    const next = moveNotes(d.base, d.moving, snap(note.tick + ticks, grid) - note.tick, -rowsMoved, barTicks);
+    if (next.notes[d.index].pitch !== layer.notes[d.index]?.pitch) looper.preview(layer, next.notes[d.index]);
     apply(next);
   };
 
   const release = () => {
-    const d = drag.current;
-    if (!d) return;
+    if (!drag.current) return;
     drag.current = null;
+    setBox(null);
     // adding a note and drawing out its length is one step
-    commit(d.next);
-    setDraft(null);
+    finish();
   };
+
+  const velocity = chosen.length ? chosen.reduce((sum, i) => sum + loop.notes[i].velocity, 0) / chosen.length : NEW_VELOCITY;
 
   const beatTicks = barTicks / Number(looper.signature.split('/')[0]);
   const beats = Array.from({ length: Math.round(length / beatTicks) }, (_, i) => i * beatTicks);
@@ -204,9 +256,9 @@ export function PianoRoll({
           <button
             type="button"
             aria-label="One bar shorter"
-            title="Make the loop one bar shorter"
+            data-tip="Make the loop one bar shorter"
             disabled={loop.bars <= 1}
-            onClick={() => commit(setBars(history.present, history.present.bars - 1, barTicks))}
+            onClick={() => commit(setBars(loop, loop.bars - 1, barTicks))}
           >
             −
           </button>
@@ -216,29 +268,45 @@ export function PianoRoll({
           <button
             type="button"
             aria-label="One bar longer"
-            title="Make the loop one bar longer"
-            onClick={() => commit(setBars(history.present, history.present.bars + 1, barTicks))}
+            data-tip="Make the loop one bar longer"
+            onClick={() => commit(setBars(loop, loop.bars + 1, barTicks))}
           >
             +
           </button>
         </div>
-        <button type="button" aria-label="Undo" title="Undo" disabled={!history.canUndo} onClick={() => step('undo')}>
-          ↶
+        <button type="button" aria-label="Undo" data-tip="Undo the last edit" data-key="⌘Z" disabled={!looper.canRevert} onClick={() => step('revert')}>
+          <Icon name="undo" />
         </button>
-        <button type="button" aria-label="Redo" title="Redo" disabled={!history.canRedo} onClick={() => step('redo')}>
-          ↷
+        <button type="button" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled={!looper.canRedo} onClick={() => step('redo')}>
+          <Icon name="redo" />
         </button>
-        <button
-          type="button"
-          aria-label="Delete note"
-          disabled={selected === null}
-          onClick={() => selected !== null && remove(selected)}
+        <label className="roll-label roll-velocity" data-tip="How hard the selected notes are played">
+          Velocity
+          <input
+            type="range"
+            min={5}
+            max={100}
+            step={5}
+            disabled={!chosen.length}
+            value={Math.round(velocity * 100)}
+            style={{ '--played': `${velocity * 100}%` } as CSSProperties}
+            onChange={(e) => apply(setVelocity(loop, chosen, Number(e.target.value) / 100))}
+            onPointerUp={finish}
+            onKeyUp={finish}
+            onBlur={finish}
+          />
+          <output>{chosen.length ? Math.round(velocity * 100) : '–'}</output>
+        </label>
+        <button type="button" disabled={!chosen.length} aria-label={chosen.length > 1 ? `Delete ${chosen.length} notes` : 'Delete note'}
+          data-tip={chosen.length > 1 ? `Delete the ${chosen.length} selected notes` : 'Delete the selected note'}
+          data-key="Delete"
+          onClick={() => remove(chosen)}
         >
-          Delete note
+          <Icon name="trash" />
         </button>
-        <p className="hint">Click to add · drag to move · drag the right end to resize · right-click to delete</p>
-        <button type="button" aria-label="Close editor" title="Close the note editor (Esc)" onClick={onClose}>
-          ×
+        <p className="hint">Click to add · drag to move or resize · ⇧-drag to select several · right-click to delete</p>
+        <button type="button" aria-label="Close editor" data-tip="Close the note editor" data-key="Esc" onClick={onClose}>
+          <Icon name="close" />
         </button>
       </header>
       <div className="roll-body" ref={body}>
@@ -262,7 +330,7 @@ export function PianoRoll({
             onContextMenu={(e) => {
               e.preventDefault();
               const hit = (e.target as Element).getAttribute('data-index');
-              if (hit !== null) remove(Number(hit));
+              if (hit !== null) remove([Number(hit)]);
             }}
           >
             {rows.map((pitch, i) =>
@@ -280,13 +348,16 @@ export function PianoRoll({
               <rect
                 key={i}
                 data-index={i}
-                className={i === selected ? 'note selected' : 'note'}
+                className={chosen.includes(i) ? 'note selected' : 'note'}
+                // a soft note is drawn fainter
+                opacity={0.35 + 0.65 * note.velocity}
                 x={note.tick}
                 y={top - note.pitch}
                 width={note.drum ? barTicks / 32 : note.duration}
                 height={1}
               />
             ))}
+            {box && <rect className="box" x={box.from} y={top - box.high} width={box.to - box.from} height={box.high - box.low + 1} />}
           </svg>
           <Playhead
             looper={looper}

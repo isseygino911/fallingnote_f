@@ -3,8 +3,8 @@ import type { Note } from '../shared/types.ts';
 
 const MIDDLE_C = 60;
 
-/** Who plays a note: the keys, a loop, or the sheet. */
-export type Player = 'live' | 'loop' | 'sheet';
+/** Who plays a note: the keys or a loop. */
+export type Player = 'live' | 'loop';
 
 interface Played {
   p: number;
@@ -54,7 +54,7 @@ export class LiveNotes {
     for (const note of this.played) if (note.p === pitch && note.voice === voice && note.end === null) note.end = time;
   }
 
-  /** Pitches whose key is down, low to high; loop and sheet notes are not keys. */
+  /** Pitches whose key is down, low to high; loop notes are not keys. */
   held(): number[] {
     return this.played
       .filter((note) => note.end === null && (note.voice === 'L' || note.voice === 'R'))

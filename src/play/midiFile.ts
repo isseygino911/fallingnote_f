@@ -59,7 +59,7 @@ export function midiFile({ bpm, signature, ppq, layers, notes }: MidiSong): Uint
     { tick: 0, data: [0xff, 0x58, 4, beats, Math.log2(unit), 24, 8] },
   ]);
   // a silent note is left out, so a layer of only those gets no track
-  const heard = notes.filter((n) => n.note.velocity > 0);
+  const heard = notes.filter((n) => n.note.velocity * n.layer.volume > 0);
   const playing = layers.filter((layer) => heard.some((n) => n.layer === layer));
   let pianoTracks = 0;
   const tracks = playing.map((layer) => {
@@ -74,7 +74,8 @@ export function midiFile({ bpm, signature, ppq, layers, notes }: MidiSong): Uint
         // a pad hit plays on the drum channel, even on a track that also holds keys
         const channel = note.drum ? DRUM_CHANNEL : on;
         const pitch = note.drum ? (PAD_DRUMS[note.pitch] ?? PAD_DRUMS[0]) : note.pitch;
-        const velocity = Math.max(1, Math.min(127, Math.round(note.velocity * 127)));
+        // MIDI has no fader a drum track could have to itself, so a track's volume is written into its notes
+        const velocity = Math.max(1, Math.min(127, Math.round(note.velocity * layer.volume * 127)));
         return [
           { tick, off: false, data: [0x90 | channel, pitch, velocity] },
           { tick: tick + Math.max(1, ticks), off: true, data: [0x80 | channel, pitch, 0] },

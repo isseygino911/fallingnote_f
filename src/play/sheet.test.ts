@@ -5,12 +5,10 @@ import {
   barLength,
   beatLength,
   changeNotes,
-  clearSheet,
   clearSpan,
   copyNotes,
   isBlack,
   nextId,
-  nextTakeStart,
   pasteClip,
   placeNote,
   removeNote,
@@ -66,22 +64,13 @@ describe('barLength and beatLength', () => {
   });
 });
 
-describe('sheetEnd and nextTakeStart', () => {
+describe('sheetEnd', () => {
   it('is 0 for an empty sheet', () => {
     expect(sheetEnd(sheetOf([]))).toBe(0);
-    expect(nextTakeStart(sheetOf([]))).toBe(0);
   });
 
   it('ends where the last-ending note ends', () => {
     expect(sheetEnd(sheetOf([note('n1', 60, 0, 12), note('n2', 62, 4, 4)]))).toBe(12);
-  });
-
-  it('starts the next take on the bar line after the bar the sheet ends in', () => {
-    expect(nextTakeStart(sheetOf([note('n1', 60, 16, 4)]))).toBe(32);
-  });
-
-  it('starts the next take on the bar line a sheet ends exactly on', () => {
-    expect(nextTakeStart(sheetOf([note('n1', 60, 12, 4)]))).toBe(16);
   });
 });
 
@@ -286,13 +275,6 @@ describe('untie', () => {
 
   it.each([0, 8, 12])('changes nothing at sixteenth %i, which is at or outside the ends', (at) => {
     expect(untie(long, 'n1', at)).toBe(long);
-  });
-});
-
-describe('clearSheet', () => {
-  it('removes every note but keeps the tempo and signature', () => {
-    const cleared = clearSheet({ bpm: 77, signature: '6/8', notes: [note('n1', 60, 0, 4)] });
-    expect(cleared).toEqual({ bpm: 77, signature: '6/8', notes: [] });
   });
 });
 

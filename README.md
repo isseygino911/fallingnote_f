@@ -8,7 +8,7 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 | `/song/<id>` | **Falling notes** over an 88-key keyboard: speed, seek, loop A/B, transpose with a sampled piano, note names, MIDI export. |
 | `/song/<id>/sheet` | **Sheet music**: the song as a two-staff piano score, drawn with Verovio. The notes sounding now are highlighted and kept in view; tap a note to jump there. Speed, seek, PDF download (A4, 300 dpi), and Remake score under More. The score takes about half a minute to make the first time. |
 | `/transpose` | **Transpose a sheet**: upload a sheet, change its key, download a PDF or MEI. Nothing is stored and there is no audio. |
-| `/play` | **Studio**: a USB MIDI keyboard and eight drum pads, live. Each key lights on the keyboard and its note rises while held. |
+| `/play` | **Studio**: play the piano on screen, by typing or from a USB MIDI keyboard, with eight drum pads, and record it into tracks. Each key lights on the keyboard and its note rises while held. |
 
 `?t=<seconds>` on a song address opens it at that position.
 
@@ -40,8 +40,18 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 
 ## Play
 
-- Plays a USB MIDI keyboard live. Every MIDI input is used, including ones
-  plugged in later.
+- Three ways to play, all recorded alike. **On screen**: press a key of the
+  keyboard at the bottom (lower on the key is louder; drag to run over keys).
+  **Typing** (the keyboard button in the toolbar): A to ; are the keys from C4
+  and the row above them the black keys, Z and X move an octave; it is on by
+  itself while no MIDI keyboard is connected, and a choice made with the
+  button is kept (`tonika.typing`). While it is on, K and L are piano keys,
+  not the metronome and loop shortcuts. **MIDI**: every input is used,
+  including ones plugged in later.
+- Every control explains itself in a tooltip when the pointer rests on it or
+  the keyboard focuses it, with its shortcut. A control gets one with
+  `data-tip` (and `data-key`); `src/Tooltips.tsx` shows them, and
+  `src/Icon.tsx` holds the line icons the buttons use in place of words.
 - Each key lights on the 88-key keyboard and leaves a bar that grows upward
   while held, then floats away. Notes below middle C are blue, the rest amber.
   Held note names show large at the top.
@@ -55,36 +65,65 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   **+8** (8va) an octave higher. Only one is on; clicking the lit one turns it
   off. A key held when the shift changes still stops the note it started. Notes
   pushed past A0–C8 are ignored.
-- Loop bar: **Tempo** (− / number / +, 40–240 BPM, default 90; loops follow a
-  change). **Time signature** (2/4, 3/4, 4/4, 6/8) is locked while any layer
-  exists. **Quantize** (Off, 1/4, 1/8, 1/16; default 1/8) snaps where notes
-  start and keeps how long they were held. **Metronome** (on by default)
-  accents the downbeat, and beat 4 in 6/8. **Count-in** (on by default) is one
-  bar. The beat counter shows bar.beat.
+- Toolbar: **Tempo** (− / number / +, 40–240 BPM, default 90; **Tap tempo**
+  under it sets it from taps). **Time signature** (2/4, 3/4, 4/4, 6/8) can
+  change with tracks recorded: the notes stay where they are in time and the
+  bar lines move (bars deleted from the song and trims are made real first);
+  Undo takes it back, and it is locked only while recording. **Quantize** (Off, 1/4, 1/8,
+  1/16; default 1/8) snaps where notes start and keeps how long they were
+  held. The **metronome** (on by default) accents the downbeat, and beat 4 in
+  6/8. **Count-in** (1234, on by default) is one bar. The beat counter shows
+  bar.beat.
+- The transport reads Back to start, Play, Stop, Record, Loop. **Play** starts
+  every track from the start marker and **Stop** stops everything, including a
+  recording. **Loop** sends Play back to bar 1 at the song's end; it is also
+  lit while selected bars loop, and clicking it then ends that loop. Keys:
+  **Space** play/stop, **R** record, **L** loop, **K** metronome, **Home** back
+  to bar 1; a key that is a drum pad's while the drums are open plays the pad.
 - **Record**: with nothing playing, a count-in (when on) then recording from
-  bar 1. With loops playing, recording starts at the next bar line. The button
-  reads **Cancel** during the count-in and **Done** while recording. Done rounds
-  the length up to whole bars, and the new layer starts looping at the next bar
-  line.
+  the start marker. With tracks playing, recording starts at the next bar
+  line. The button reads **Cancel** during the count-in and **Done** while
+  recording. What was played becomes a new track of whole bars, or goes into
+  the track armed with **R**, beside the notes it has.
 - What is recorded is what is heard: the octave shift and the sustain pedal are
-  included. A note still sounding at the loop's end is cut there. A note struck
+  included. A note still sounding at the take's end is cut there. A note struck
   up to a sixteenth early counts as the downbeat.
-- Layers: as many as wanted, all in step. Each is a chip with play/stop (a
-  stopped layer comes back in at the next bar line), its name **Loop N · K
-  bars** or **Drums N · K bars** (click to rename), and **×** to delete. Loop
-  notes rise in green; a drum-only layer is violet.
-- The transport reads Play, Stop, Record, Loop. **Play all** restarts every
-  layer from bar 1. **Stop all** stops everything, including the metronome and
-  a recording. **Space** does either, unless a button or the sheet has the
-  focus. **Loop** sends Play back to bar 1 at the song's end instead of
-  stopping there; it is also lit while selected bars loop, and clicking it
-  then ends that loop.
-- **Mixer** and **Sheet** share the place under the tracks: opening one closes
-  the other. The mixer ends with a **Master** fader for everything heard; it
-  is applied to the WAV too, and is back at full on the next visit.
-- Deleting a track can be undone with the tracks' **Undo**, or ⌘Z.
-- **New** in the top bar clears the tracks for an empty song, after asking.
-- Nothing is saved: layers are gone when the page is left.
+- Tracks: each row has a grip to reorder it, play/stop, its name (click to
+  rename), **R** (record into it), **M**, **S**, its sound, its level, and a
+  **⋯** menu: Sustain (every note rings on to the end of its bar), Octave,
+  Transpose in semitones, Quantize to the grid, Duplicate and Delete.
+  **+ Track** and **+ Drum track** add an empty, armed track.
+- The ruler: click a bar to play from it; drag over bars, or ⇧/⌘-click, to
+  select them for Loop, Copy, Paste and Delete. **− +** zoom from 4 to 64 bars
+  in view; the scrollbar, a sideways swipe or ⇧-wheel scrolls smoothly, and
+  the view turns a page when the playhead leaves it. **↶ ↷** undo and redo (⌘Z, ⇧⌘Z) every change to the tracks:
+  recordings, note edits from the note editor and the sheet, and deletes,
+  moves, trims, copies and pastes.
+- Note editor (click a track's lane): click to add, drag to move or resize,
+  ⇧-click or ⇧-drag to select several notes, which move, delete and take a
+  **Velocity** together; a soft note is drawn fainter.
+- The **note editor**, **Mixer** and **Sheet** share the place under the tracks:
+  opening one closes the others. A new track opens in the note editor. A mixer
+  strip has the track's fader beside its level meter, **Pan**,
+  **Rev** (how much of it goes to the reverb), M, S and its sound; then the
+  **Click** level and the **Master** fader with its meter. A fader is a gain on
+  the track's channel (squared, `faderGain`), so it changes how loud a track is
+  and not how hard its notes were struck; a limiter on the master keeps layered
+  tracks from clipping, in exports too. A MIDI export writes a track's volume
+  into its notes. Master is applied to exports too, and is back at full on the
+  next visit.
+- **Sheet** shows one track (chosen in its header; drum tracks have none) as a
+  score from the start of its clip. Editing it edits the track's notes; a note
+  the edit leaves alone keeps its recorded timing and strength. The main
+  transport plays it, and a click on a bar plays from there.
+- The **project bar** under the main menu: name, **Save**, **New**, **Open**
+  (projects are kept in localStorage under `tonika.songs`), an **Edited** mark
+  while changes are not saved, and export as **WAV**, **MP3** (192 kbps, encoded
+  by `@breezystack/lamejs`, LGPL-3.0, fetched on first use) or **MIDI**. The
+  tracks on the page are also kept across reloads, with the name of the open
+  project (`tonika.project`). A song the Sheet once kept on its own
+  (`tonika.sheet`) is adopted as a track named Sheet the first time the Studio
+  opens.
 - Drums: the **Drums** button in the top bar opens a side panel of eight pads,
   5–8 on top and 1–4 below. It opens to the right of the keyboard, which narrows
   to make room; under 720px wide it opens under the keyboard instead. It starts
@@ -112,12 +151,17 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   **Turn on sound** button shows until then.
 - Code: `src/play/`. `Playground.tsx` is the page, `midi.ts` reads MIDI messages
   and inputs, `liveNotes.ts` keeps the notes played, `dampers.ts` the sustain
-  pedal, `octaveShift.ts` the −8/+8 shift. The loop bar: `LoopBar.tsx` is the
-  bar, `looper.ts` the layers, transport, metronome and recording, `loops.ts`
-  the meters, quantize and turning a recording into a loop. The drums:
-  `DrumPanel.tsx` is the panel, `drumKits.ts` the kits and their sounds,
-  `drumSetup.ts` the pads' sounds, keys and MIDI notes (saved), `drums.ts` the
-  smplr drum machines.
+  pedal, `octaveShift.ts` the −8/+8 shift. `LoopBar.tsx` is the transport,
+  `looper.ts` the tracks, transport, metronome, recording and undo, `loops.ts`
+  the meters, quantize and turning a recording into a loop. `TrackView.tsx`
+  is the tracks, `PianoRoll.tsx` the note editor, `Mixer.tsx` the mixer,
+  `TrackSheet.tsx` and `trackSheet.ts` turn a track into the sheet
+  `SheetPanel.tsx` edits, `ProjectBar.tsx` and `exportSong.ts` save and export.
+  `src/clock/desk.ts` is the audio desk: a channel per track (pan, reverb
+  send, meter) and the master meter; a sound's samples are shared by every
+  channel that plays it. The drums: `DrumPanel.tsx` is the panel,
+  `drumKits.ts` the kits and their sounds, `drumSetup.ts` the pads' sounds,
+  keys and MIDI notes (saved), `drums.ts` the smplr drum machines.
 
 ## Layout of `src/`
 

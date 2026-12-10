@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 interface Props {
   label: ReactNode;
   ariaLabel?: string;
+  /** what the button's tooltip says */
+  tip?: string;
   children: ReactNode;
 }
 
@@ -13,7 +15,7 @@ interface Props {
  * or a `<button data-closes>` inside it; a button that swaps the panel's
  * content leaves `data-closes` off.
  */
-export function Menu({ label, ariaLabel, children }: Props) {
+export function Menu({ label, ariaLabel, tip, children }: Props) {
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -59,7 +61,7 @@ export function Menu({ label, ariaLabel, children }: Props) {
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onBlur={closeOnFocusOut}
     >
-      <summary className="button" aria-label={ariaLabel}>
+      <summary className="button" aria-label={ariaLabel} data-tip={tip}>
         {label}
       </summary>
       <div className="menu-items" onClick={closeAfterItem}>

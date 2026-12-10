@@ -1,12 +1,9 @@
-import type { ReactNode } from 'react';
 import { Logo } from './brand/Logo.tsx';
 import { Link } from './router.ts';
 import { LIBRARY_PATH, PLAY_PATH, SHEETS_PATH, TRANSPOSE_PATH } from './routes.ts';
 
 interface Props {
   current: 'songs' | 'sheets' | 'transpose' | 'play' | null;
-  /** what the page adds at the end of the row, such as the Play page's song controls */
-  children?: ReactNode;
 }
 
 const PAGES = [
@@ -17,7 +14,7 @@ const PAGES = [
 ] as const;
 
 /** The main menu, shown on every page outside a song. */
-export function AppNav({ current, children }: Props) {
+export function AppNav({ current }: Props) {
   return (
     <nav className="nav" aria-label="Main">
       <span className="brand">
@@ -29,7 +26,6 @@ export function AppNav({ current, children }: Props) {
           {label}
         </Link>
       ))}
-      {children}
     </nav>
   );
 }

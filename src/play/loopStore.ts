@@ -1,13 +1,15 @@
 import type { Sound } from '../clock/sounds.ts';
 import { isSound } from '../clock/sounds.ts';
 import type { Span } from './looper.ts';
-import { MAX_BPM, MAX_OCTAVE, MIN_BPM } from './looper.ts';
+import { DEFAULT_REVERB, MAX_BPM, MAX_OCTAVE, MAX_SEMITONES, MIN_BPM } from './looper.ts';
 import type { LoopNote, Quantize, TimeSignature } from './loops.ts';
-import { QUANTIZE, TIME_SIGNATURES } from './loops.ts';
-import { whole } from './sheetStore.ts';
+import { QUANTIZE, TIME_SIGNATURES, meter } from './loops.ts';
 
 const STORAGE_KEY = 'tonika.loops';
 const SONGS_KEY = 'tonika.songs';
+const OPEN_KEY = 'tonika.project';
+/** Where the Sheet panel kept a song of its own, before it showed a track. */
+const OLD_SHEET_KEY = 'tonika.sheet';
 
 export interface SavedLayer {
   name: string;
@@ -23,8 +25,16 @@ export interface SavedLayer {
   repeat?: boolean;
   /** played this many octaves up (positive) or down (negative); 0 as written */
   octave: number;
+  /** played this many semitones up or down as well */
+  semitones: number;
   /** 0–1 */
   volume: number;
+  /** -1 (left) to 1 (right) */
+  pan: number;
+  /** 0–1, how much of it goes to the reverb */
+  reverb: number;
+  /** holds only drum hits; an empty track is what it was made as */
+  drums: boolean;
   /** the sustain pedal is down */
   pedal: boolean;
   /** what its notes play as */
@@ -69,8 +79,26 @@ export const EMPTY_LOOPS: SavedLoops = {
 };
 
 /** What loops saved before cuts and clips were kept lack. */
-const OLDER = { version: 1, cuts: [], startBar: 0, region: null, keyboardSound: 'piano' };
-const OLDER_LAYER = { from: 0, end: null, octave: 0, volume: 1, pedal: false, sound: 'piano' };
+const OLDER = {
+  version: 1,
+  cuts: [],
+  startBar: 0,
+  region: null,
+  keyboardSound: 'piano',
+};
+const OLDER_LAYER = {
+  from: 0,
+  end: null,
+  octave: 0,
+  semitones: 0,
+  volume: 1,
+  pan: 0,
+  pedal: false,
+  sound: 'piano',
+};
+
+const whole = (value: unknown, min: number, max = Infinity) =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -89,6 +117,8 @@ const isNote = (value: unknown): value is LoopNote => {
   );
 };
 
+const within = (value: unknown, min: number, max: number) => typeof value === 'number' && value >= min && value <= max;
+
 const isLayer = (value: unknown): value is SavedLayer => {
   const layer = value as SavedLayer;
   return (
@@ -105,9 +135,11 @@ const isLayer = (value: unknown): value is SavedLayer => {
     (layer.end === null || whole(layer.end, 1)) &&
     (layer.repeat === undefined || typeof layer.repeat === 'boolean') &&
     whole(layer.octave, -MAX_OCTAVE, MAX_OCTAVE) &&
-    typeof layer.volume === 'number' &&
-    layer.volume >= 0 &&
-    layer.volume <= 1 &&
+    whole(layer.semitones, -MAX_SEMITONES, MAX_SEMITONES) &&
+    within(layer.volume, 0, 1) &&
+    within(layer.pan, -1, 1) &&
+    within(layer.reverb, 0, 1) &&
+    typeof layer.drums === 'boolean' &&
     typeof layer.pedal === 'boolean' &&
     isSound(layer.sound)
   );
@@ -146,7 +178,13 @@ function asLoops(saved: unknown): SavedLoops | null {
         if (saved.version === 1) layer.repeat ??= true;
         else delete layer.repeat;
         // recordings once kept the clock's fractional ticks
-        if (Array.isArray(layer.notes)) for (const note of layer.notes) if (isObject(note)) wholeTicks(note);
+        if (Array.isArray(layer.notes)) {
+          for (const note of layer.notes) if (isObject(note)) wholeTicks(note);
+          // before empty tracks, a track's kind was read from its notes
+          layer.drums ??= layer.notes.every((note) => isObject(note) && note.drum === true);
+        }
+        // before tracks had their own, the instruments shared a room and the drums played dry
+        layer.reverb ??= layer.drums ? 0 : DEFAULT_REVERB;
       }
   }
   return isLoops(saved) ? saved : null;
@@ -202,4 +240,61 @@ export const deleteSong = (storage: Storage, name: string): SavedSong[] =>
 function writeSongs(storage: Storage, songs: SavedSong[]) {
   storage.setItem(SONGS_KEY, JSON.stringify(songs));
   return songs;
+}
+
+/** The name of the project that is open, kept across reloads; '' for one never saved. */
+export const loadOpenName = (storage: Storage): string => storage.getItem(OPEN_KEY) ?? '';
+
+export function saveOpenName(storage: Storage, name: string) {
+  storage.setItem(OPEN_KEY, name);
+}
+
+/** `value` with every object's keys in order, so two saves of the same thing read the same. */
+const ordered = (_: string, value: unknown) =>
+  isObject(value) && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+/** What of a project Save keeps and an edit changes, as text to compare: its tracks, tempo and meter. */
+export const projectPrint = ({ bpm, signature, cuts, layers }: SavedLoops) =>
+  JSON.stringify({ bpm, signature, cuts, layers }, ordered);
+
+/**
+ * `loops` with the song the Sheet panel once kept on its own as a track named Sheet, and that
+ * song taken out of `storage`; `loops` as they are when there is none. The song's times are
+ * sixteenths, `ppq` ticks a quarter note; an empty project takes its tempo and meter too.
+ */
+export function adoptOldSheet(storage: Storage, loops: SavedLoops, ppq: number): SavedLoops {
+  const sheet = read(storage, OLD_SHEET_KEY);
+  storage.removeItem(OLD_SHEET_KEY);
+  if (!isObject(sheet) || !Array.isArray(sheet.notes) || !sheet.notes.length || !sheet.notes.every(isObject)) return loops;
+  const unit = ppq / 4;
+  const notes = sheet.notes.map((note: Record<string, unknown>) => ({
+    tick: Number(note.start) * unit,
+    duration: Number(note.length) * unit,
+    pitch: Number(note.pitch),
+    drum: false,
+    velocity: 0.8,
+    ...(note.flat === true && { flat: true }),
+  }));
+  const own = loops.layers.length
+    ? loops
+    : {
+        ...loops,
+        bpm: sheet.bpm as number,
+        signature: sheet.signature as TimeSignature,
+      };
+  const end = Math.max(...notes.map((note) => note.tick + note.duration));
+  const layer = {
+    ...OLDER_LAYER,
+    name: 'Sheet',
+    bars: Math.ceil(end / meter(own.signature, ppq).barTicks),
+    notes,
+    muted: false,
+    solo: false,
+    reverb: DEFAULT_REVERB,
+    drums: false,
+  };
+  const adopted = { ...own, layers: [...loops.layers, layer] };
+  return isLoops(adopted) ? adopted : loops;
 }

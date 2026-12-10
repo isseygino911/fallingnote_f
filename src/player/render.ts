@@ -9,7 +9,11 @@ import { visibleRange } from './visible.ts';
 
 /** Seconds of song visible above the keyboard. */
 const LOOKAHEAD = 3;
-const BLACK_KEY_HEIGHT = 0.62;
+/** How far down a white key a black key reaches. */
+export const BLACK_KEY_HEIGHT = 0.62;
+
+/** How tall the keyboard is drawn on a canvas `height` tall. */
+export const keyboardHeight = (height: number) => Math.min(150, Math.max(64, height * 0.2));
 /** shadow blur (px) around a falling note and around one at the keyboard */
 const GLOW = { falling: 6, sounding: 16 };
 /** height (px) of the light rising from a lit key */
@@ -80,8 +84,8 @@ export interface Frame {
 
 export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
   const { width, height, keys, notes, hands, now, offset, showNames, sparks, dt = 0 } = frame;
-  const keyboardHeight = Math.min(150, Math.max(64, height * 0.2));
-  const fallHeight = height - keyboardHeight;
+  const keysHeight = keyboardHeight(height);
+  const fallHeight = height - keysHeight;
   const pxPerSecond = fallHeight / LOOKAHEAD;
   const whiteWidth = width / WHITE_KEY_COUNT;
   const fontSize = Math.min(14, Math.max(9, Math.round(whiteWidth * 0.55)));
@@ -179,7 +183,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame) {
   ctx.restore();
 
   for (const black of [false, true]) {
-    const keyHeight = black ? keyboardHeight * BLACK_KEY_HEIGHT : keyboardHeight;
+    const keyHeight = black ? keysHeight * BLACK_KEY_HEIGHT : keysHeight;
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
       if (key.black !== black) continue;

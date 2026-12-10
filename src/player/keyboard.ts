@@ -39,3 +39,15 @@ export function keyLayout(width: number): KeyRect[] {
   }
   return keys;
 }
+
+/**
+ * The key under a point `x` across the keyboard: a black key where `onBlacks`
+ * (the point is no lower than the black keys reach) and one is there, else the
+ * white key. Null off either end. `keys` is from keyLayout.
+ */
+export function pitchAt(keys: KeyRect[], x: number, onBlacks: boolean): number | null {
+  const under = (black: boolean) => keys.findIndex((key) => key.black === black && x >= key.x && x < key.x + key.w);
+  const black = onBlacks ? under(true) : -1;
+  const key = black >= 0 ? black : under(false);
+  return key < 0 ? null : FIRST_PITCH + key;
+}

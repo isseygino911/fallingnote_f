@@ -1,9 +1,8 @@
-import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { VerovioToolkit } from 'verovio/esm';
 import { noteAround } from '../sheet/Score.tsx';
 import { BAR_SPACING, loadVerovio } from '../sheet/verovio.ts';
-import type { TakeNote } from './liveTake.ts';
 import type { ScoreTarget } from './notation.ts';
 import { pieceStart, scoreXml, targetOf, writtenName } from './notation.ts';
 import type { Clip, Sheet, SheetNote } from './sheet.ts';
@@ -24,7 +23,6 @@ import type { Anchor } from './sheetDrop.ts';
 import { dropLabel, nearestTime, staffPitch, xAt } from './sheetDrop.ts';
 import type { PaletteSymbol } from './SheetPalette.tsx';
 import { applySymbol, LENGTHS, SheetPalette, SymbolIcon } from './SheetPalette.tsx';
-import type { SheetPlayer } from './sheetPlayer.ts';
 
 /** Verovio's zoom in percent, as on Sheet's pages. */
 const SCALE = 50;
@@ -33,15 +31,26 @@ const SCROLL_MARGIN = 8;
 /** Pixels a press moves before it is a drag rather than a click. */
 const DRAG_START = 4;
 
-export type SheetMode = 'write' | 'edit';
+/** What plays the sheet, in sixteenths from its start. */
+export interface SheetTransport {
+  /** the sixteenth Play starts from */
+  from(): number;
+  /** the sixteenth being heard now; null while stopped or outside the sheet */
+  position(): number | null;
+  /** Play starts from the bar this sixteenth is in */
+  seek(at: number): void;
+  /** sounds a pitch at once, `length` sixteenths long */
+  audition(pitch: number, length: number): void;
+}
 
 interface Props {
+  /** what the sheet is of, and the choice of it, shown beside the title */
+  heading: ReactNode;
   sheet: Sheet;
-  /** keys still down in Write mode, drawn but not yet on the sheet */
-  pending: TakeNote[];
-  mode: SheetMode;
-  onMode: (mode: SheetMode) => void;
-  player: SheetPlayer;
+  /** bars the sheet has even when its notes end sooner */
+  minBars: number;
+  player: SheetTransport;
+  playing: boolean;
   /** sixteenths a note moves by */
   grid: number;
   /** makes `next` the sheet, a step undo takes back */
@@ -160,9 +169,9 @@ interface Drag {
   label: string | null;
 }
 
-/** The piano part as a score: written while played, edited by clicking a note or rest, and played back. */
+/** A track's notes as a score: edited by clicking a note or rest and by dragging symbols on, and followed as it plays. */
 export function SheetPanel(props: Props) {
-  const { sheet, pending, mode, onMode, player, grid, onEdit, canUndo, canRedo, onUndo, onRedo, onClear } = props;
+  const { heading, sheet, minBars, player, playing, grid, onEdit, canUndo, canRedo, onUndo, onRedo, onClear } = props;
   const section = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -179,12 +188,9 @@ export function SheetPanel(props: Props) {
   // counts drawings, so the marks on notes are put back after each
   const [drawn, setDrawn] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const empty = !sheet.notes.length && !pending.length;
-  const editing = mode === 'edit';
-  // Edit mode always shows a bar after the last note, to drop notes in
-  const blank = empty && !editing;
   const bar = barLength(sheet.signature);
-  const bars = editing ? Math.ceil(sheetEnd(sheet) / bar) + 1 : 1;
+  // always a bar after the last, to drop notes in
+  const bars = Math.max(minBars, Math.ceil(sheetEnd(sheet) / bar)) + 1;
 
   useEffect(() => {
     let cancelled = false;
@@ -227,10 +233,6 @@ export function SheetPanel(props: Props) {
     // a burst of notes is drawn once, on the next frame
     const frame = requestAnimationFrame(() => {
       const page = host.current!;
-      if (blank) {
-        page.innerHTML = '';
-        return;
-      }
       toolkit.setOptions({
         ...BAR_SPACING,
         scale: SCALE,
@@ -242,14 +244,12 @@ export function SheetPanel(props: Props) {
         header: 'none',
         footer: 'none',
       });
-      const held = pending.map((note, i) => ({ ...note, id: `h${i}` }));
-      toolkit.loadData(scoreXml({ ...sheet, notes: [...sheet.notes, ...held] }, bars));
+      toolkit.loadData(scoreXml(sheet, bars));
       page.innerHTML = toolkit.renderToSVG(1);
-      if (mode === 'write' && !player.playing) scroller.current!.scrollTop = scroller.current!.scrollHeight;
       setDrawn((n) => n + 1);
     });
     return () => cancelAnimationFrame(frame);
-  }, [toolkit, width, sheet, pending, blank, bars, mode, player]);
+  }, [toolkit, width, sheet, bars]);
 
   // marks the selection, and finds where the selected note's first written tie is
   useEffect(() => {
@@ -274,7 +274,6 @@ export function SheetPanel(props: Props) {
   }, [selection, selectedBar, drawn]);
 
   // lights the pieces sounding now and keeps their system in view
-  const playing = player.playing;
   useEffect(() => {
     if (!playing) return;
     const page = host.current!;
@@ -283,9 +282,12 @@ export function SheetPanel(props: Props) {
     let system: Element | null = null;
     let raf = requestAnimationFrame(function frame() {
       const at = player.position();
-      const lit = sheet.notes
-        .filter((n) => n.start <= at && at < noteEnd(n))
-        .flatMap((n) => piecesOf(page, n.id).filter((p) => pieceStart(p.id) <= at).slice(-1));
+      const lit =
+        at === null
+          ? []
+          : sheet.notes
+              .filter((n) => n.start <= at && at < noteEnd(n))
+              .flatMap((n) => piecesOf(page, n.id).filter((p) => pieceStart(p.id) <= at).slice(-1));
       if (lit.length !== shown.length || lit.some((p, i) => p !== shown[i])) {
         for (const piece of shown) piece.classList.remove('playing');
         for (const piece of lit) piece.classList.add('playing');
@@ -336,7 +338,7 @@ export function SheetPanel(props: Props) {
   const paste = () => {
     if (!clip) return;
     const after =
-      selectedBar ?? (selectedNotes.length ? Math.ceil(Math.max(...selectedNotes.map(noteEnd)) / bar) : Math.floor(player.from / bar));
+      selectedBar ?? (selectedNotes.length ? Math.ceil(Math.max(...selectedNotes.map(noteEnd)) / bar) : Math.floor(player.from() / bar));
     const at = selectedRest ? selectedRest.start : after * bar + clip.lead;
     const pasted = pasteClip(sheet, clip, at);
     edit(pasted.sheet, asTargets(pasted.ids));
@@ -431,9 +433,9 @@ export function SheetPanel(props: Props) {
     window.addEventListener('pointercancel', stop);
   };
 
-  /** In Edit mode a press on a note may drag it somewhere else, and one on the paper may draw a selection box. */
+  /** A press on a note may drag it somewhere else, and one on the paper may draw a selection box. */
   const pressScore = (event: PointerEvent) => {
-    if (!editing || player.playing || event.button !== 0) return;
+    if (playing || event.button !== 0) return;
     const target = targetOf((event.target as Element).closest('.note')?.id ?? '');
     const note = target?.kind === 'note' && sheet.notes.find((n) => n.id === target.id);
     if (note) press({ kind: 'move', note }, event);
@@ -484,9 +486,6 @@ export function SheetPanel(props: Props) {
       copy();
     } else if (command && key === 'v' && clip) {
       paste();
-    } else if (event.key === ' ') {
-      if (playing) player.pause();
-      else player.play();
     } else if (event.key === 'Escape') {
       choose([]);
     } else if (ids.length && !command) {
@@ -526,59 +525,23 @@ export function SheetPanel(props: Props) {
     >
       <div className="sheet-head">
         <h2>Sheet</h2>
-        <div className="group" role="group" aria-label="Keyboard">
-          {(['write', 'edit'] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="toggle"
-              aria-pressed={mode === option}
-              title={option === 'write' ? 'Keys you play are added after the last bar' : 'Keys only sound; click notes to edit them'}
-              onClick={() => onMode(option)}
-            >
-              {option === 'write' ? 'Write' : 'Edit'}
-            </button>
-          ))}
-        </div>
-        <div className="group" role="group" aria-label="Playback">
-          <button type="button" className="toggle" aria-label="Back to start" title="Back to start" disabled={empty} onClick={() => player.seek(0)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6h2v12H6zM9.5 12l8.5 6V6z" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="toggle"
-            aria-label={playing ? 'Pause sheet' : 'Play sheet'}
-            title={playing ? 'Pause (space)' : 'Play the sheet (space)'}
-            aria-pressed={playing}
-            disabled={!sheet.notes.length}
-            onClick={() => (playing ? player.pause() : player.play())}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5l11 7-11 7z'} />
-            </svg>
-          </button>
-        </div>
+        {heading}
         <p className="sheet-hint">
-          {empty
-            ? editing
-              ? 'Drag a symbol onto the staff.'
-              : 'Play to write. Notes land on the loop tempo.'
-            : `${sheet.signature} · ${sheet.bpm} BPM · from bar ${Math.floor(player.from / bar) + 1}`}
+          {sheet.notes.length
+            ? `${sheet.signature} · ${sheet.bpm} BPM · click a bar to play from it`
+            : 'Drag a symbol onto the staff, or arm this track with R and record.'}
         </p>
-        <button type="button" className="toggle" onClick={onUndo} disabled={!canUndo} title="Undo (⌘Z)">
+        <button type="button" className="toggle" onClick={onUndo} disabled={!canUndo} data-tip="Undo (⌘Z)">
           Undo
         </button>
-        <button type="button" className="toggle" onClick={onRedo} disabled={!canRedo} title="Redo (⇧⌘Z)">
+        <button type="button" className="toggle" onClick={onRedo} disabled={!canRedo} data-tip="Redo (⇧⌘Z)">
           Redo
         </button>
         <button type="button" className="toggle" onClick={onClear} disabled={!sheet.notes.length}>
           Clear
         </button>
       </div>
-      {editing && (
-        <SheetPalette
+      <SheetPalette
           sheet={sheet}
           selected={selection.length ? selection : asTargets(actingIds)}
           splitAt={splitAt}
@@ -586,13 +549,13 @@ export function SheetPanel(props: Props) {
           onPress={(symbol, event) => press({ kind: 'symbol', symbol }, event)}
         >
           <span className="palette-actions">
-            <button type="button" className="toggle palette-symbol" title="Copy (⌘C / Ctrl+C)" aria-label="Copy" disabled={!actingIds.length} onClick={copy}>
+            <button type="button" className="toggle palette-symbol" data-tip="Copy (⌘C / Ctrl+C)" aria-label="Copy" disabled={!actingIds.length} onClick={copy}>
               <svg className="symbol" viewBox="0 0 24 32" aria-hidden="true">
                 <rect x="8" y="11" width="11" height="13" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
                 <path d="M5 20V9.5A1.5 1.5 0 0 1 6.5 8H15" fill="none" stroke="currentColor" strokeWidth="1.8" />
               </svg>
             </button>
-            <button type="button" className="toggle palette-symbol" title="Paste (⌘V / Ctrl+V)" aria-label="Paste" disabled={!clip} onClick={paste}>
+            <button type="button" className="toggle palette-symbol" data-tip="Paste (⌘V / Ctrl+V)" aria-label="Paste" disabled={!clip} onClick={paste}>
               <svg className="symbol" viewBox="0 0 24 32" aria-hidden="true">
                 <rect x="5" y="8" width="14" height="17" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
                 <rect x="9" y="6" width="6" height="4" rx="1" fill="currentColor" />
@@ -603,7 +566,7 @@ export function SheetPanel(props: Props) {
               <button
                 type="button"
                 className="toggle palette-symbol palette-delete"
-                title="Delete (Backspace)"
+                data-tip="Delete (Backspace)"
                 aria-label={actingIds.length > 1 ? `Delete ${actingIds.length} notes` : 'Delete note'}
                 onClick={() => edit(removeNotes(sheet, actingIds), [])}
               >
@@ -614,10 +577,9 @@ export function SheetPanel(props: Props) {
             )}
           </span>
         </SheetPalette>
-      )}
       <div className="sheet-scroll" ref={scroller}>
         {error && <p role="alert">Could not load the notation: {error}</p>}
-        <div className="sheet-paper" ref={host} hidden={blank} onClick={clickScore} onPointerDown={pressScore} />
+        <div className="sheet-paper" ref={host} onClick={clickScore} onPointerDown={pressScore} />
       </div>
       {band && (
         <div

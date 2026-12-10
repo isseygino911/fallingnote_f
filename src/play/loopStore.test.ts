@@ -1,5 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deleteSong, EMPTY_LOOPS, loadLoops, loadSongs, LOOPS_VERSION, saveLoops, saveSong } from './loopStore.ts';
+import {
+  adoptOldSheet,
+  deleteSong,
+  EMPTY_LOOPS,
+  loadLoops,
+  loadOpenName,
+  loadSongs,
+  LOOPS_VERSION,
+  projectPrint,
+  saveLoops,
+  saveOpenName,
+  saveSong,
+} from './loopStore.ts';
 import type { SavedLayer, SavedLoops } from './loopStore.ts';
 
 // loopStore reads only the bpm limits from looper, which imports tone but uses it at call time
@@ -16,7 +28,11 @@ const LAYER: SavedLayer = {
   from: 768,
   end: 3,
   octave: 1,
+  semitones: -3,
   volume: 0.5,
+  pan: -0.5,
+  reverb: 0.4,
+  drums: false,
   pedal: true,
   sound: 'violin',
   notes: [
@@ -60,7 +76,17 @@ const OLD_LOOPS_LOADED: SavedLoops = {
   cuts: [],
   startBar: 0,
   region: null,
-  layers: [{ ...LAYER, from: 0, end: null, repeat: true, octave: 0, volume: 1, pedal: false }],
+  layers: [
+    {
+      ...LAYER,
+      from: 0,
+      end: null,
+      repeat: true,
+      octave: 0,
+      volume: 1,
+      pedal: false,
+    },
+  ],
 };
 
 /** Loops whose note starts and lasts a fraction of a tick, as recorded from the transport's clock once did. */
@@ -74,6 +100,7 @@ function memoryStorage(): Storage {
   return {
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
   } as Storage;
 }
 
@@ -149,7 +176,10 @@ describe('loopStore', () => {
 
   it('rounds a drum hit a fraction of a tick long to 0, not to a minimum', () => {
     storage.setItem(KEY, JSON.stringify(withNote({ drum: true, duration: 0.4 })));
-    expect(loadLoops(storage).layers[0].notes[0]).toMatchObject({ drum: true, duration: 0 });
+    expect(loadLoops(storage).layers[0].notes[0]).toMatchObject({
+      drum: true,
+      duration: 0,
+    });
   });
 
   it('accepts the bpm limits, drum hits of length 0, cuts and start bar from 0, an open clip end, a one bar region, every octave up to two either way, volume 0 to 1 and the pedal up', () => {
@@ -257,8 +287,17 @@ describe('loopStore', () => {
   it.each(['piano', 'violin', 'strings', 'mellotron', 'bass'])(
     'round-trips the sound %s, of a layer and of the keyboard',
     (sound) => {
-      saveLoops(storage, withLoops({ keyboardSound: sound, layers: [{ ...LAYER, sound }] }) as SavedLoops);
-      expect(loadLoops(storage)).toMatchObject({ keyboardSound: sound, layers: [{ sound }] });
+      saveLoops(
+        storage,
+        withLoops({
+          keyboardSound: sound,
+          layers: [{ ...LAYER, sound }],
+        }) as SavedLoops,
+      );
+      expect(loadLoops(storage)).toMatchObject({
+        keyboardSound: sound,
+        layers: [{ sound }],
+      });
     },
   );
 
@@ -275,7 +314,15 @@ describe('loopStore', () => {
   it('loads a song saved without sounds as the piano', () => {
     storage.setItem(
       SONGS_KEY,
-      JSON.stringify([{ name: 'Old', loops: { ...without(LOOPS, 'keyboardSound'), layers: [without(LAYER, 'sound')] } }]),
+      JSON.stringify([
+        {
+          name: 'Old',
+          loops: {
+            ...without(LOOPS, 'keyboardSound'),
+            layers: [without(LAYER, 'sound')],
+          },
+        },
+      ]),
     );
     const [song] = loadSongs(storage);
     expect(song.loops.keyboardSound).toBe('piano');
@@ -395,6 +442,84 @@ describe('loopStore', () => {
     it('leaves the songs as they are when deleting a name that is not saved', () => {
       saveSong(storage, 'Blues', LOOPS);
       expect(deleteSong(storage, 'Waltz')).toEqual([{ name: 'Blues', loops: LOOPS }]);
+    });
+  });
+
+  describe('the open project', () => {
+    it('has no name until one is kept', () => {
+      expect(loadOpenName(storage)).toBe('');
+      saveOpenName(storage, 'Blues');
+      expect(loadOpenName(storage)).toBe('Blues');
+    });
+
+    it('reads the same however the keys of a save are ordered', () => {
+      const shuffled = {
+        ...LOOPS,
+        layers: [Object.fromEntries(Object.entries(LAYER).reverse()) as unknown as SavedLayer],
+      };
+      expect(projectPrint(shuffled)).toBe(projectPrint(LOOPS));
+    });
+
+    it('reads differently once a track, the tempo or the meter changes, and not for where Play starts', () => {
+      expect(projectPrint(withLayer({ volume: 0.6 }))).not.toBe(projectPrint(LOOPS));
+      expect(projectPrint(withLoops({ bpm: 121 }))).not.toBe(projectPrint(LOOPS));
+      expect(projectPrint(withLoops({ signature: '3/4' }))).not.toBe(projectPrint(LOOPS));
+      expect(projectPrint(withLoops({ startBar: 0 }))).toBe(projectPrint(LOOPS));
+    });
+  });
+
+  describe('adoptOldSheet', () => {
+    const SHEET = 'tonika.sheet';
+    // two quarter notes, the second ending the first bar of 3/4 and a sixteenth more
+    const OLD = {
+      bpm: 72,
+      signature: '3/4',
+      notes: [
+        { id: 'n1', pitch: 60, start: 0, length: 4 },
+        { id: 'n2', pitch: 61, start: 9, length: 4, flat: true },
+      ],
+    };
+
+    it('leaves the loops as they are with no old sheet', () => {
+      expect(adoptOldSheet(storage, LOOPS, 192)).toBe(LOOPS);
+    });
+
+    it('gives an empty project the sheet as a track, with its tempo and meter', () => {
+      storage.setItem(SHEET, JSON.stringify(OLD));
+      const loops = adoptOldSheet(storage, EMPTY_LOOPS, 192);
+      expect(loops).toMatchObject({ bpm: 72, signature: '3/4' });
+      expect(loops.layers).toHaveLength(1);
+      expect(loops.layers[0]).toMatchObject({
+        name: 'Sheet',
+        bars: 2,
+        drums: false,
+        notes: [
+          { tick: 0, duration: 192, pitch: 60, drum: false },
+          { tick: 432, duration: 192, pitch: 61, drum: false, flat: true },
+        ],
+      });
+    });
+
+    it("adds the track after a project's own, which keeps its tempo and meter", () => {
+      storage.setItem(SHEET, JSON.stringify(OLD));
+      const loops = adoptOldSheet(storage, LOOPS, 192);
+      expect(loops).toMatchObject({ bpm: 120, signature: '6/8' });
+      expect(loops.layers.map((layer) => layer.name)).toEqual(['Bass', 'Sheet']);
+    });
+
+    it('takes the sheet out of storage, so it is adopted once', () => {
+      storage.setItem(SHEET, JSON.stringify(OLD));
+      adoptOldSheet(storage, EMPTY_LOOPS, 192);
+      expect(storage.getItem(SHEET)).toBeNull();
+    });
+
+    it.each([
+      ['an empty sheet', { ...OLD, notes: [] }],
+      ['a sheet with a note that is not one', { ...OLD, notes: [{ pitch: 'C' }] }],
+      ['what is not a sheet', 'nonsense'],
+    ])('leaves the loops as they are for %s', (_, sheet) => {
+      storage.setItem(SHEET, JSON.stringify(sheet));
+      expect(adoptOldSheet(storage, LOOPS, 192)).toBe(LOOPS);
     });
   });
 });

@@ -1,50 +1,41 @@
+import type { PointerEvent } from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import * as Tone from 'tone';
 import { AppNav } from '../AppNav.tsx';
+import { Icon } from '../Icon.tsx';
+import { Tooltips } from '../Tooltips.tsx';
+import type { ChannelId } from '../clock/desk.ts';
 import { Instruments } from '../clock/instruments.ts';
 import type { Sound } from '../clock/sounds.ts';
 import { animateKeyboard } from '../player/animate.ts';
-import { drawFrame } from '../player/render.ts';
+import { FIRST_PITCH, keyLayout, pitchAt } from '../player/keyboard.ts';
+import { BLACK_KEY_HEIGHT, drawFrame, keyboardHeight } from '../player/render.ts';
 import { longestNote } from '../player/visible.ts';
 import { noteName } from '../shared/key.ts';
 import { Dampers } from './dampers.ts';
 import { PAD_COUNT, soundLabel } from './drumKits.ts';
-import { DrumPanel } from './DrumPanel.tsx';
+import { DrumPanel, isTyping } from './DrumPanel.tsx';
 import { Drums } from './drums.ts';
 import type { DrumSetup } from './drumSetup.ts';
-import { isDrumNote, loadSetup, padForMidi, saveSetup, withNote } from './drumSetup.ts';
-import { History } from './history.ts';
-import type { Player } from './liveNotes.ts';
+import { isDrumNote, KEY_ROWS, keyLabel, loadSetup, padForKey, padForMidi, saveSetup, withNote } from './drumSetup.ts';
 import { LiveNotes } from './liveNotes.ts';
-import { LiveTake } from './liveTake.ts';
-import { LoopControls, LoopLayers } from './LoopBar.tsx';
+import { LoopControls } from './LoopBar.tsx';
 import type { Pedal } from './looper.ts';
 import { Looper } from './looper.ts';
-import { loadLoops, saveLoops } from './loopStore.ts';
+import { adoptOldSheet, loadLoops, saveLoops } from './loopStore.ts';
 import { Mixer } from './Mixer.tsx';
-import { Songs } from './Songs.tsx';
+import { ProjectBar } from './ProjectBar.tsx';
 import { SoundSelect, soundStatus } from './SoundSelect.tsx';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
 import type { Octave } from './octaveShift.ts';
 import { OctaveShift } from './octaveShift.ts';
-import { gridSixteenths } from './notation.ts';
-import type { Sheet } from './sheet.ts';
-import { addNote, barLength, beatLength, clearSheet, nextTakeStart, setLength } from './sheet.ts';
-import type { SheetMode } from './SheetPanel.tsx';
-import { SheetPanel } from './SheetPanel.tsx';
-import { SheetPlayer } from './sheetPlayer.ts';
-import { loadSheet, saveSheet } from './sheetStore.ts';
+import { TrackSheet } from './TrackSheet.tsx';
 import { TrackView } from './TrackView.tsx';
+import { DEFAULT_TYPED_OCTAVE, loadTyping, OCTAVE_KEYS, saveTyping, TYPED_CODES, typedOctave, typedPitch } from './typingKeys.ts';
 
-/** How hard a pad hit by click or computer key is. */
+/** How hard a pad hit by click or computer key, or a piano key typed, is. */
 const KEY_VELOCITY = 0.8;
-
-/** How often a silent Write take is looked for, in ms. */
-const QUIET_CHECK_MS = 100;
-
-/** How hard the sheet plays its notes. */
-const SHEET_VELOCITY = 0.7;
 
 /** Seconds a released note is kept: the renderer shows 3 s above the keyboard, so by then it is gone. */
 const KEEP = 3;
@@ -75,9 +66,25 @@ function midiStatus(status: MidiStatus): { ok: boolean; label: string; detail: s
   }
 }
 
-/** Draws the live notes rising from the keyboard, every frame. */
-function LiveCanvas({ notes }: { notes: LiveNotes }) {
+/** How hard a key clicked at its top plays, and how much harder at its bottom: a piano key gives more the further out it is pressed. */
+const CLICK_VELOCITY = { top: 0.45, more: 0.5 };
+
+/**
+ * Draws the live notes rising from the keyboard, every frame. The keyboard plays: a press on a
+ * key sounds it until it is let go, and a drag along the keys runs over them.
+ */
+function LiveCanvas({
+  notes,
+  onDown,
+  onUp,
+}: {
+  notes: LiveNotes;
+  onDown: (pitch: number, velocity: number) => void;
+  onUp: (pitch: number) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** the key each pointer holds down */
+  const pressed = useRef(new Map<number, number>());
 
   useEffect(() => {
     return animateKeyboard(canvasRef.current!, (ctx, { width, height, keys }) => {
@@ -97,25 +104,70 @@ function LiveCanvas({ notes }: { notes: LiveNotes }) {
     });
   }, [notes]);
 
-  return <canvas ref={canvasRef} role="img" aria-label="Notes you and your loops play, rising from a piano keyboard" />;
+  /** The key under the pointer and how hard a press there plays it; null above the keyboard or off it. */
+  const keyAt = (e: PointerEvent<HTMLCanvasElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const tall = keyboardHeight(box.height);
+    const down = (e.clientY - (box.bottom - tall)) / tall;
+    if (down < 0 || down > 1) return null;
+    const pitch = pitchAt(keyLayout(box.width), e.clientX - box.left, down < BLACK_KEY_HEIGHT);
+    return pitch === null ? null : { pitch, velocity: CLICK_VELOCITY.top + CLICK_VELOCITY.more * down };
+  };
+  /** The pointer now holds `key`, or nothing: the key it held comes up. */
+  const hold = (pointer: number, key: { pitch: number; velocity: number } | null) => {
+    const held = pressed.current.get(pointer);
+    if (held === key?.pitch) return;
+    if (held !== undefined) onUp(held);
+    if (key) {
+      pressed.current.set(pointer, key.pitch);
+      onDown(key.pitch, key.velocity);
+    } else pressed.current.delete(pointer);
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="A piano keyboard to play, with the notes you and your tracks play rising from it"
+      onPointerDown={(e) => {
+        const key = e.button === 0 ? keyAt(e) : null;
+        if (!key) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        hold(e.pointerId, key);
+      }}
+      onPointerMove={(e) => pressed.current.has(e.pointerId) && hold(e.pointerId, keyAt(e))}
+      onPointerUp={(e) => hold(e.pointerId, null)}
+      onPointerCancel={(e) => hold(e.pointerId, null)}
+    />
+  );
 }
 
-/** Play a MIDI keyboard: hear a sampled piano and see each note on screen as it is played. */
+/** The computer keys that play the piano, each over the key it plays, while typing the piano is on. */
+function TypingMap({ octave }: { octave: number }) {
+  const keys = keyLayout(100);
+  return (
+    <div className="typing-map" aria-hidden="true">
+      {TYPED_CODES.map((code) => {
+        const key = keys[typedPitch(code, octave)! - FIRST_PITCH];
+        return (
+          key && (
+            <kbd key={code} className={key.black ? 'black' : undefined} style={{ left: `${key.x + key.w / 2}%` }}>
+              {keyLabel(code)}
+            </kbd>
+          )
+        );
+      })}
+    </div>
+  );
+}
+
+/** The studio: play the piano by MIDI keyboard, by typing or on screen, hear it sampled and see each note as it is played, and record it into tracks. */
 export function Playground() {
   const notes = useMemo(() => new LiveNotes(KEEP), []);
   const shift = useMemo(() => new OctaveShift(), []);
-  const history = useMemo(() => new History<Sheet>(loadSheet(localStorage)), []);
-  const take = useMemo(() => new LiveTake(), []);
-  // the sheet, the take and the player change outside React; each change counts up
-  const [sheetVersion, sheetChanged] = useReducer((n: number) => n + 1, 0);
-  const [player, setPlayer] = useState<SheetPlayer | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   // kept mounted once opened, so it can slide shut and Verovio is fetched only when wanted
   const [sheetUsed, setSheetUsed] = useState(false);
-  const [sheetMode, setSheetMode] = useState<SheetMode>('write');
-  // the sheet writes only while it is open and in Write; the MIDI callback reads these
-  const sheetOpenRef = useRef(false);
-  const sheetModeRef = useRef<SheetMode>('write');
   const [octave, setOctave] = useState<Octave>(0);
   const [midi, setMidi] = useState<MidiStatus>({ kind: 'connecting' });
   const [instruments, setInstruments] = useState<Instruments | null>(null);
@@ -124,8 +176,9 @@ export function Playground() {
   const [held, setHeld] = useState<number[]>([]);
   const [looper, setLooper] = useState<Looper | null>(null);
   const [, looperChanged] = useReducer((n: number) => n + 1, 0);
-  const [tracksOpen, setTracksOpen] = useState(true);
   const [mixerOpen, setMixerOpen] = useState(false);
+  /** the track open in the note editor, or null */
+  const [editing, setEditing] = useState<number | null>(null);
   const [drums, setDrums] = useState<Drums | null>(null);
   const [, drumsChanged] = useReducer((n: number) => n + 1, 0);
   const [setup, setSetup] = useState(() => loadSetup(localStorage));
@@ -138,8 +191,11 @@ export function Playground() {
   const setupRef = useRef<DrumSetup>(setup);
   const armedRef = useRef<number | null>(null);
   const hitPadRef = useRef<(pad: number, velocity: number) => void>(() => {});
-  // ends the Write take and the metronome it started
-  const endTakeRef = useRef(() => {});
+  /** a piano key goes down, as heard, or comes up: from MIDI, the keys on screen or the computer's */
+  const pianoRef = useRef({ down: (_pitch: number, _velocity: number) => {}, up: (_pitch: number) => {} });
+  /** whether the user turned typing the piano on or off; until they choose, it is on while no MIDI keyboard is */
+  const [typingChoice, setTypingChoice] = useState(() => loadTyping(localStorage));
+  const [typedFrom, setTypedFrom] = useState(DEFAULT_TYPED_OCTAVE);
 
   const changeSetup = useCallback((next: DrumSetup) => {
     setupRef.current = next;
@@ -150,36 +206,45 @@ export function Playground() {
     setArmed(pad);
   }, []);
   const hitPad = useCallback((pad: number) => hitPadRef.current(pad, KEY_VELOCITY), []);
-
-  useEffect(() => saveSheet(localStorage, history.present), [history, sheetVersion]);
+  const pianoDown = useCallback((pitch: number, velocity: number) => pianoRef.current.down(pitch, velocity), []);
+  const pianoUp = useCallback((pitch: number) => pianoRef.current.up(pitch), []);
 
   useEffect(() => {
     saveSetup(localStorage, setup);
     drums?.load(setup.pads);
-  }, [setup, drums]);
+    for (const layer of looper?.layers ?? []) if (layer.notes.some((note) => note.drum)) drums?.load(setup.pads, layer.id);
+  }, [setup, drums, looper]);
 
   useEffect(() => {
     const instruments = new Instruments(instrumentsChanged);
     setInstruments(instruments);
-    const drums = new Drums(drumsChanged);
+    const drums = new Drums(drumsChanged, instruments.desk);
     setDrums(drums);
     const flash = (pad: number) => setHits((counts) => counts.map((n, i) => (i === pad ? n + 1 : n)));
     /**
-     * Sounds a loop or sheet note as `as` at audio-clock `time` and shows it rising when it is
+     * Sounds a loop note as `as` at audio-clock `time` and shows it rising when it is
      * heard, as long as its key is held; a pedal rings it on without drawing it longer.
      */
-    const sound = (as: Sound, pitch: number, velocity: number, length: number, time: number, by: Player, pedal?: Pedal) => {
+    const sound = (
+      as: Sound,
+      pitch: number,
+      velocity: number,
+      length: number,
+      time: number,
+      pedal: Pedal | undefined,
+      channel: ChannelId,
+    ) => {
       const draw = Tone.getDraw();
-      instruments.play(as, pitch, velocity, pedal?.rings ?? length, time, pedal?.fade);
-      draw.schedule(() => notes.press(pitch, velocity, seconds(), by), time);
-      draw.schedule(() => notes.release(pitch, seconds(), by), time + length);
+      instruments.play(as, pitch, velocity, pedal?.rings ?? length, time, pedal?.fade, channel);
+      draw.schedule(() => notes.press(pitch, velocity, seconds(), 'loop'), time);
+      draw.schedule(() => notes.release(pitch, seconds(), 'loop'), time + length);
     };
     // the looper changes on every beat; it is saved only when what is kept has changed
     let saved = '';
     const looper = new Looper(
-      (note, as, length, time, pedal) => {
-        if (!note.drum) return sound(as, note.pitch, note.velocity, length, time, 'loop', pedal);
-        drums.hit(setupRef.current.pads[note.pitch], note.velocity, time);
+      (note, as, length, time, pedal, track) => {
+        if (!note.drum) return sound(as, note.pitch, note.velocity, length, time, pedal, track);
+        drums.hit(setupRef.current.pads[note.pitch], note.velocity, time, track);
         Tone.getDraw().schedule(() => flash(note.pitch), time);
       },
       () => {
@@ -188,36 +253,21 @@ export function Playground() {
         if (keep !== saved) {
           saved = keep;
           saveLoops(localStorage, snapshot);
+          // each track's channel of the desk, set and its sound loading before it is first heard
+          const tracks = new Set<ChannelId>(looper.layers.map((layer) => layer.id));
+          instruments.keep(tracks);
+          drums.keep(tracks);
+          for (const layer of looper.layers) {
+            instruments.desk.set(layer.id, layer.pan, layer.reverb, layer.volume);
+            if (layer.notes.some((note) => note.drum)) drums.load(setupRef.current.pads, layer.id);
+            if (!layer.drums) instruments.state(layer.sound, layer.id);
+          }
         }
         looperChanged();
       },
     );
-    looper.restore(loadLoops(localStorage));
+    looper.restore(adoptOldSheet(localStorage, loadLoops(localStorage), Tone.getTransport().PPQ));
     setLooper(looper);
-    const player = new SheetPlayer(
-      () => history.present,
-      () => Tone.now(),
-      (pitch, length, time) => sound('piano', pitch, SHEET_VELOCITY, length, time, 'sheet'),
-      () => instruments.stopAll(),
-      sheetChanged,
-    );
-    setPlayer(player);
-    // the sheet when the take's first note goes on it: an empty one takes the loop tempo and meter
-    let takeSheet: Pick<Sheet, 'bpm' | 'signature'> = { bpm: history.present.bpm, signature: history.present.signature };
-    const writing = () => sheetOpenRef.current && sheetModeRef.current === 'write' && !player.playing;
-    endTakeRef.current = () => {
-      take.end();
-      looper.stopClick();
-    };
-    // a bar with no key down ends the phrase, so a pause is not written as bars of rest;
-    // the next key starts a new one on the next bar line. Playing the sheet ends it too.
-    const quiet = setInterval(() => {
-      const bar = (barLength(takeSheet.signature) * 15) / takeSheet.bpm;
-      if (take.running && (player.playing || take.quietFor(seconds()) >= bar)) {
-        endTakeRef.current();
-        sheetChanged();
-      }
-    }, QUIET_CHECK_MS);
     hitPadRef.current = (pad, velocity) => {
       drums.hit(setupRef.current.pads[pad], velocity, Tone.immediate());
       looper.hit(pad, velocity);
@@ -228,6 +278,19 @@ export function Playground() {
       looper.noteOff(pitch);
       instruments.lift(pitch);
     };
+    const down = (pitch: number, velocity: number, now = seconds()) => {
+      notes.press(pitch, velocity, now);
+      dampers.press(pitch);
+      looper.noteOn(pitch, velocity);
+      instruments.press(looper.keyboardSound, pitch, velocity, dampers.pedal);
+      setHeld(notes.held());
+    };
+    const up = (pitch: number, now = seconds()) => {
+      notes.release(pitch, now);
+      if (dampers.release(pitch)) stop(pitch);
+      setHeld(notes.held());
+    };
+    pianoRef.current = { down: (pitch, velocity) => down(pitch, velocity), up: (pitch) => up(pitch) };
     const unlisten = listenToMidi((event, now) => {
       if (event.kind !== 'pedal') {
         const armedPad = armedRef.current;
@@ -244,67 +307,21 @@ export function Playground() {
       }
       if (event.kind === 'on') {
         const pitch = shift.press(event.pitch);
-        if (pitch === null) return;
-        notes.press(pitch, event.velocity, now);
-        if (writing()) {
-          if (!take.running) {
-            const sheet = history.present;
-            // only the time is taken: the notes go on whatever the sheet holds when each key comes up
-            takeSheet = sheet.notes.length
-              ? { bpm: sheet.bpm, signature: sheet.signature }
-              : { bpm: looper.bpm, signature: looper.signature };
-            // with no loops to keep in step with, the metronome takes the sheet's time
-            if (!looper.signatureLocked) {
-              looper.setBpm(takeSheet.bpm);
-              looper.setSignature(takeSheet.signature);
-            }
-            // the loop clock places the take in its bar only when the sheet keeps the same time
-            const inStep = takeSheet.bpm === looper.bpm && takeSheet.signature === looper.signature;
-            // a click to play along to, with this key on beat 1
-            if (inStep && looper.metronome) looper.startClick();
-            take.start(now, {
-              bpm: takeSheet.bpm,
-              beat: beatLength(takeSheet.signature),
-              bar: barLength(takeSheet.signature),
-              startAt: nextTakeStart(sheet),
-              intoBar: inStep ? looper.secondsIntoBar() : 0,
-            });
-          }
-          take.press(pitch, now);
-          sheetChanged();
-        }
-        dampers.press(pitch);
-        looper.noteOn(pitch, event.velocity);
-        instruments.press(looper.keyboardSound, pitch, event.velocity, dampers.pedal);
+        if (pitch !== null) down(pitch, event.velocity, now);
       } else if (event.kind === 'off') {
         const pitch = shift.release(event.pitch);
-        if (pitch === null) return;
-        notes.release(pitch, now);
-        const written = take.release(pitch, now, gridSixteenths(looper.quantize));
-        if (written) {
-          let next = addNote({ ...history.present, ...takeSheet }, written.note).sheet;
-          for (const joined of written.joined) {
-            const earlier = next.notes.find((n) => n.pitch === joined.pitch && n.start === joined.start);
-            if (earlier) next = setLength(next, earlier.id, joined.length);
-          }
-          history.push(next);
-          sheetChanged();
-        }
-        if (dampers.release(pitch)) stop(pitch);
+        if (pitch !== null) up(pitch, now);
       } else {
         dampers.setPedal(event.down).forEach(stop);
       }
-      setHeld(notes.held());
     }, setMidi);
     return () => {
-      clearInterval(quiet);
       unlisten();
-      player.dispose();
       looper.dispose();
       drums.dispose();
       instruments.dispose();
     };
-  }, [notes, shift, history, take, changeSetup, arm]);
+  }, [notes, shift, changeSetup, arm]);
 
   // a MIDI key is not a user gesture, so the browser lets sound start only on a click or a key here
   useEffect(() => {
@@ -319,34 +336,74 @@ export function Playground() {
   }, [soundOn]);
 
   const keyboard = midiStatus(midi);
+  const typing = typingChoice ?? !keyboard.ok;
+  /** Whether a computer key is a drum pad's just now: while the drums are open, and any key while one is being set up. */
+  const padKey = (code: string) => drumsOpen && (armed !== null ? KEY_ROWS.flat().includes(code) : padForKey(setup, code) !== null);
+  const typed = useRef({ typing, typedFrom, padKey });
+  typed.current = { typing, typedFrom, padKey };
+  // typing the piano: the home row plays from C, Z and X move it an octave; a key lets go of the note it started
+  useEffect(() => {
+    const sounding = new Map<string, number>();
+    const release = () => {
+      for (const pitch of sounding.values()) pianoRef.current.up(pitch);
+      sounding.clear();
+    };
+    const onDown = (e: KeyboardEvent) => {
+      const { typing, typedFrom, padKey } = typed.current;
+      if (!typing || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || padKey(e.code)) return;
+      const step = OCTAVE_KEYS[e.code];
+      const pitch = typedPitch(e.code, typedFrom);
+      if (step) setTypedFrom(typedOctave(typedFrom, step));
+      else if (pitch !== null && !sounding.has(e.code)) {
+        sounding.set(e.code, pitch);
+        pianoRef.current.down(pitch, KEY_VELOCITY);
+      } else return;
+      e.preventDefault();
+    };
+    const onUp = (e: KeyboardEvent) => {
+      const pitch = sounding.get(e.code);
+      if (pitch === undefined) return;
+      sounding.delete(e.code);
+      pianoRef.current.up(pitch);
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', release);
+    return () => {
+      release();
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', release);
+    };
+  }, []);
   const keyboardSound = looper?.keyboardSound ?? 'piano';
   const samples = instruments?.state(keyboardSound) ?? 'loading';
-  const grid = gridSixteenths(looper?.quantize ?? 'Off');
-  // drawn from the take only when it changes, not on every loop beat
-  const pending = useMemo(() => take.sounding(seconds(), grid), [take, grid, sheetVersion]);
-  const editSheet = (next: Sheet) => {
-    // an edit that changes nothing, such as a length the note already has, is no step to undo
-    if (JSON.stringify(next) === JSON.stringify(history.present)) return;
-    history.push(next);
-    sheetChanged();
-  };
-
-  // the mixer and the sheet share the place under the tracks: opening one closes the other
+  // the note editor, the mixer and the sheet share the place under the tracks: opening one closes the others
   const showSheet = (open: boolean) => {
-    sheetOpenRef.current = open;
     setSheetOpen(open);
-    if (open) {
-      setSheetUsed(true);
-      setMixerOpen(false);
-    } else if (sheetOpen) {
-      endTakeRef.current();
-      player?.pause();
-    }
+    if (!open) return;
+    setSheetUsed(true);
+    setMixerOpen(false);
+    setEditing(null);
+  };
+  const showMixer = (open: boolean) => {
+    setMixerOpen(open);
+    if (!open) return;
+    setSheetOpen(false);
+    setEditing(null);
+  };
+  const edit = (id: number | null) => {
+    setEditing(id);
+    if (id === null) return;
+    setSheetOpen(false);
+    setMixerOpen(false);
   };
 
   return (
     <>
-      <AppNav current="play">{looper && <Songs looper={looper} pads={setup.pads} />}</AppNav>
+      <Tooltips />
+      <AppNav current="play" />
+      {looper && <ProjectBar looper={looper} pads={setup.pads} />}
       <div className="bar toolbar">
         <div className="zone instrument" role="group" aria-label="Instrument">
           {looper && instruments && (
@@ -368,7 +425,7 @@ export function Playground() {
                 className="toggle"
                 aria-pressed={octave === step}
                 aria-label={step < 0 ? 'Octave down' : 'Octave up'}
-                title={step < 0 ? 'Play the keyboard an octave lower' : 'Play the keyboard an octave higher'}
+                data-tip={step < 0 ? 'Play the keyboard an octave lower' : 'Play the keyboard an octave higher'}
                 onClick={() => {
                   const next = octave === step ? 0 : step;
                   shift.octave = next;
@@ -379,8 +436,33 @@ export function Playground() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={typing}
+            aria-label="Play with the computer keyboard"
+            data-tip={
+              typing
+                ? `Typing plays the piano: A to ; are the keys from C${typedFrom}, the row above the black keys. Z and X move an octave. Click to turn off`
+                : 'Play the piano by typing: A to ; become piano keys. Good with no MIDI keyboard'
+            }
+            onClick={() => {
+              setTypingChoice(!typing);
+              saveTyping(localStorage, !typing);
+            }}
+          >
+            <Icon name="typing" />
+          </button>
         </div>
-        <div className="zone center">{looper && <LoopControls looper={looper} />}</div>
+        <div className="zone center">
+          {looper && (
+            <LoopControls
+              looper={looper}
+              // while the drums are open their keys play pads, and while typing the piano its keys play notes
+              taken={(code) => padKey(code) || (typing && (typedPitch(code, typedFrom) !== null || code in OCTAVE_KEYS))}
+            />
+          )}
+        </div>
         <div className="zone views">
           {!soundOn && (
             // the window listener above starts the sound; this button is where to click
@@ -392,62 +474,39 @@ export function Playground() {
             <button
               type="button"
               className="toggle"
-              aria-pressed={tracksOpen}
-              title="Tracks: arrange what you record along the bars"
-              onClick={() => setTracksOpen(!tracksOpen)}
-            >
-              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7h10M4 12h16M4 17h7" />
-              </svg>
-              Tracks
-            </button>
-            <button
-              type="button"
-              className="toggle"
               aria-pressed={mixerOpen}
               aria-controls="mixer-panel"
-              title="Mixer: a fader, mute and solo for every track"
-              onClick={() => {
-                setMixerOpen(!mixerOpen);
-                if (!mixerOpen) showSheet(false);
-              }}
+              data-tip="Mixer: a fader, mute and solo for every track"
+              onClick={() => showMixer(!mixerOpen)}
             >
-              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4" />
-              </svg>
-              Mixer
+              <Icon name="mixer" />
+              <span className="label">Mixer</span>
             </button>
             <button
               type="button"
               className="toggle"
               aria-pressed={sheetOpen}
               aria-controls="sheet-panel"
-              title="Sheet: what you play, written as sheet music"
+              data-tip="Sheet: a track written as sheet music, to read and edit"
               onClick={() => showSheet(!sheetOpen)}
             >
-              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M10 17V5l9-2v12" />
-                <circle cx="7.5" cy="17" r="2.5" />
-                <circle cx="16.5" cy="15" r="2.5" />
-              </svg>
-              Sheet
+              <Icon name="sheet" />
+              <span className="label">Sheet</span>
             </button>
             <button
               type="button"
               className="toggle"
               aria-pressed={drumsOpen}
               aria-controls="drum-panel"
-              title="Drums: eight pads to play and record"
+              data-tip="Drums: eight pads to play and record"
               onClick={() => {
                 setDrumsOpen(!drumsOpen);
                 if (!drumsOpen) setDrumsShown(true);
                 arm(null);
               }}
             >
-              <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
-              </svg>
-              Drums
+              <Icon name="pads" />
+              <span className="label">Drums</span>
             </button>
           </div>
         </div>
@@ -455,49 +514,22 @@ export function Playground() {
       {/* the drums open beside the tracks and the keyboard, which narrow to make room */}
       <div className="play-area">
         <div className="play-column">
-          {looper &&
-            instruments &&
-            (tracksOpen ? (
-              <TrackView looper={looper} instruments={instruments} pads={setup.pads.map((pad) => soundLabel(pad.sound))} />
-            ) : (
-              <LoopLayers looper={looper} instruments={instruments} />
-            ))}
+          {looper && instruments && (
+            <TrackView
+              looper={looper}
+              instruments={instruments}
+              pads={setup.pads.map((pad) => soundLabel(pad.sound))}
+              editing={editing}
+              onEditing={edit}
+            />
+          )}
           {mixerOpen && looper && instruments && <Mixer looper={looper} instruments={instruments} />}
           <div className={sheetOpen ? 'sheet-slot open' : 'sheet-slot'}>
-            {sheetUsed && player && (
-              <SheetPanel
-                sheet={history.present}
-                pending={pending}
-                mode={sheetMode}
-                onMode={(mode) => {
-                  sheetModeRef.current = mode;
-                  setSheetMode(mode);
-                  endTakeRef.current();
-                  sheetChanged();
-                }}
-                player={player}
-                grid={grid}
-                onEdit={editSheet}
-                canUndo={history.canUndo}
-                canRedo={history.canRedo}
-                onUndo={() => {
-                  history.undo();
-                  sheetChanged();
-                }}
-                onRedo={() => {
-                  history.redo();
-                  sheetChanged();
-                }}
-                onClear={() => {
-                  endTakeRef.current();
-                  player.seek(0);
-                  editSheet(clearSheet(history.present));
-                }}
-              />
-            )}
+            {sheetUsed && looper && <TrackSheet looper={looper} />}
           </div>
           <main className="stage">
-            <LiveCanvas notes={notes} />
+            <LiveCanvas notes={notes} onDown={pianoDown} onUp={pianoUp} />
+            {typing && <TypingMap octave={typedFrom} />}
             {looper?.beat?.left && (
               // remounted on every beat so its pulse plays again
               <p key={`${looper.beat.bar}.${looper.beat.beat}`} className="countdown" aria-live="assertive">
@@ -505,7 +537,7 @@ export function Playground() {
               </p>
             )}
             <p className="held" aria-hidden="true">
-              {held.length ? held.map(noteName).join('  ') : 'Play a key'}
+              {held.length ? held.map(noteName).join('  ') : typing ? 'Click the keys or type to play' : 'Click a key to play'}
             </p>
           </main>
         </div>
@@ -527,7 +559,7 @@ export function Playground() {
         </div>
       </div>
       <footer className="status-bar">
-        <p className={keyboard.ok ? 'status' : 'status off'} role="status" title={keyboard.detail}>
+        <p className={keyboard.ok ? 'status' : 'status off'} role="status" data-tip={keyboard.detail}>
           <span className="status-dot" aria-hidden="true" />
           <span className="status-label">{keyboard.ok ? keyboard.label : keyboard.detail}</span>
         </p>

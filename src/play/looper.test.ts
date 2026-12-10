@@ -84,12 +84,12 @@ function recordLoopAt(looper: Looper, from: number, to: number, pitch = 60) {
 }
 
 /** Records one note from bar 1 up to tick 400 and presses Done: a one bar loop. */
-function recordOneNote(looper: Looper) {
+function recordOneNote(looper: Looper, pitch = 60) {
   looper.record();
   tone.heardTick = 0;
-  looper.noteOn(60, 0.8);
+  looper.noteOn(pitch, 0.8);
   tone.heardTick = 190;
-  looper.noteOff(60);
+  looper.noteOff(pitch);
   tone.heardTick = 400;
   looper.done();
 }
@@ -104,8 +104,20 @@ function looperWithTwoLayers() {
   return looper;
 }
 
-const note = (tick: number, pitch: number): LoopNote => ({ tick, duration: 192, pitch, drum: false, velocity: 1 });
-const hit = (tick: number, pad: number): LoopNote => ({ tick, duration: 1, pitch: pad, drum: true, velocity: 1 });
+const note = (tick: number, pitch: number): LoopNote => ({
+  tick,
+  duration: 192,
+  pitch,
+  drum: false,
+  velocity: 1,
+});
+const hit = (tick: number, pad: number): LoopNote => ({
+  tick,
+  duration: 1,
+  pitch: pad,
+  drum: true,
+  velocity: 1,
+});
 
 /** A one pass clip from bar 1, unless `clip` says otherwise. */
 const layerOf = (name: string, bars: number, notes: LoopNote[], clip: Partial<SavedLayer> = {}): SavedLayer => ({
@@ -117,7 +129,11 @@ const layerOf = (name: string, bars: number, notes: LoopNote[], clip: Partial<Sa
   from: 0,
   end: null,
   octave: 0,
+  semitones: 0,
   volume: 1,
+  pan: 0,
+  reverb: 0.2,
+  drums: notes.length > 0 && notes.every((n) => n.drum),
   pedal: false,
   sound: 'piano',
   ...clip,
@@ -253,11 +269,54 @@ describe('Looper', () => {
       expect(looper.signature).toBe('3/4');
     });
 
-    it('is ignored once a layer exists', () => {
+    it('makes deleted bars real first, so the song sounds as it did', () => {
+      // bar 2 of three is cut: bar 3's note is heard in bar 2
+      const looper = restoredLooper([layerOf('Cut', 3, [note(0, 60), note(BAR, 62), note(2 * BAR, 64)])], { cuts: [1] });
+      const heard = looper.songNotes().map(({ tick, note }) => [tick, note.pitch]);
+      looper.setSignature('2/4');
+      expect(looper.cuts).toEqual([]);
+      expect(looper.songNotes().map(({ tick, note }) => [tick, note.pitch])).toEqual(heard);
+      expect(looper.layers[0].bars).toBe(4);
+    });
+
+    it('is taken back by Undo, the bars cut and the trims with it', () => {
+      const looper = restoredLooper([layerOf('Cut', 3, [note(0, 60), note(2 * BAR, 64)], { end: 3 })], { cuts: [1] });
+      const before = looper.snapshot();
+      looper.setSignature('3/4');
+      looper.revert();
+      expect(looper.snapshot()).toEqual(before);
+      expect(tone.transport.timeSignature).toEqual([4, 4]);
+      looper.redo();
+      expect(looper.signature).toBe('3/4');
+    });
+
+    it('is ignored while recording', () => {
       const looper = newLooper();
-      recordOneNote(looper);
+      looper.record();
+      expect(looper.signatureLocked).toBe(true);
       looper.setSignature('3/4');
       expect(looper.signature).toBe('4/4');
+    });
+
+    it('keeps the notes where they are in time and moves the bar lines under them', () => {
+      // 4/4 to 3/4: a clip from bar 2 (tick 768) starts 192 ticks into the new bar 2 (tick 576)
+      const looper = restoredLooper([layerOf('Late', 2, [note(0, 60), note(BAR, 62)], { from: BAR })]);
+      looper.setSignature('3/4');
+      const [layer] = looper.layers;
+      expect(layer.from).toBe(576);
+      expect(sortedNotes(layer)).toEqual([
+        [192, 60],
+        [192 + BAR, 62],
+      ]);
+      expect(layer.bars).toBe(3);
+    });
+
+    it('makes a trim real: the notes past it go', () => {
+      const looper = restoredLooper([layerOf('Trimmed', 2, [note(0, 60), note(BAR, 62)], { end: 1 })]);
+      looper.setSignature('2/4');
+      expect(sortedNotes(looper.layers[0])).toEqual([[0, 60]]);
+      expect(looper.layers[0].bars).toBe(2);
+      expect(looper.layers[0].end).toBeNull();
     });
 
     it('schedules the beat for the new meter and the step the loops are played by', () => {
@@ -377,9 +436,15 @@ describe('Looper', () => {
       tone.transport.ticks = 800;
       looper.record();
       // recording starts at tick 3*BAR: the bar from 2*BAR is the one counted down
-      expect(beatAt(looper, 2 * BAR - 192)).toMatchObject({ countIn: true, left: null });
+      expect(beatAt(looper, 2 * BAR - 192)).toMatchObject({
+        countIn: true,
+        left: null,
+      });
       expect(beatAt(looper, 2 * BAR)).toMatchObject({ countIn: true, left: 4 });
-      expect(beatAt(looper, 3 * BAR - 192)).toMatchObject({ countIn: true, left: 1 });
+      expect(beatAt(looper, 3 * BAR - 192)).toMatchObject({
+        countIn: true,
+        left: 1,
+      });
     });
   });
 
@@ -407,7 +472,12 @@ describe('Looper', () => {
       recordOneNote(looper);
       expect(looper.recording).toBe('off');
       expect(looper.layers).toHaveLength(1);
-      expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', bars: 1, playing: true, drums: false });
+      expect(looper.layers[0]).toMatchObject({
+        name: 'Loop 1',
+        bars: 1,
+        playing: true,
+        drums: false,
+      });
     });
 
     it('makes the layer audible and as written: neither muted nor soloed, octave 0, full volume, no pedal', () => {
@@ -427,7 +497,11 @@ describe('Looper', () => {
       recordOneNote(looper);
       const [layer] = looper.layers;
       expect(layer.notes).toHaveLength(1);
-      expect(layer.notes[0]).toMatchObject({ pitch: 60, drum: false, velocity: 0.8 });
+      expect(layer.notes[0]).toMatchObject({
+        pitch: 60,
+        drum: false,
+        velocity: 0.8,
+      });
     });
 
     it('makes a first loop one untrimmed pass from bar 1', () => {
@@ -449,7 +523,12 @@ describe('Looper', () => {
       const looper = looperWithTwoBarLoop();
       tone.transport.ticks = 800;
       recordLoopAt(looper, 2 * BAR, 2 * BAR + 1000, 64);
-      expect(looper.layers[1]).toMatchObject({ bars: 2, from: 2 * BAR, end: null, playing: true });
+      expect(looper.layers[1]).toMatchObject({
+        bars: 2,
+        from: 2 * BAR,
+        end: null,
+        playing: true,
+      });
     });
 
     it('places a two bar loop recorded at bar 2 of the timeline at bar 2', () => {
@@ -709,7 +788,13 @@ describe('Looper', () => {
       tone.heardTick = 400;
       looper.done();
       expect(looper.layers[0].notes).toEqual([
-        expect.objectContaining({ tick: 100, duration: 1, pitch: 3, drum: true, velocity: 0.9 }),
+        expect.objectContaining({
+          tick: 100,
+          duration: 1,
+          pitch: 3,
+          drum: true,
+          velocity: 0.9,
+        }),
       ]);
     });
 
@@ -731,7 +816,11 @@ describe('Looper', () => {
       looper.noteOff(5);
       tone.heardTick = 400;
       looper.done();
-      expect(looper.layers[0].notes[0]).toMatchObject({ pitch: 5, drum: true, duration: 1 });
+      expect(looper.layers[0].notes[0]).toMatchObject({
+        pitch: 5,
+        drum: true,
+        duration: 1,
+      });
     });
 
     it('still ends a piano note that shares its number with a drum pad', () => {
@@ -983,25 +1072,25 @@ describe('Looper', () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    it('scales the velocity of the notes it plays', () => {
+    it('plays the notes as hard as they were struck: the volume is the desk fader, not the velocity', () => {
       const { looper, id } = looperWith(SOFT);
       looper.setVolume(id, 0.5);
       barPitches(0);
-      expect(velocities()[0]).toBeCloseTo(0.4);
+      expect(velocities()).toEqual([0.8]);
     });
 
-    it('still plays a layer at volume 0, with no velocity', () => {
+    it('still plays a layer at volume 0, as struck', () => {
       const { looper, id } = looperWith(SOFT);
       looper.setVolume(id, 0);
       expect(barPitches(0)).toEqual([60]);
-      expect(velocities()).toEqual([0]);
+      expect(velocities()).toEqual([0.8]);
     });
 
-    it('scales a drum hit too, on the same pad', () => {
+    it('plays a drum hit as struck too, on the same pad', () => {
       const { looper, id } = looperWith(KICK);
       looper.setVolume(id, 0.25);
       expect(barPitches(0)).toEqual([2]);
-      expect(velocities()).toEqual([0.25]);
+      expect(velocities()).toEqual([1]);
     });
 
     it('leaves the notes the layer keeps at their own velocity', () => {
@@ -1010,26 +1099,20 @@ describe('Looper', () => {
       expect(layer.notes).toEqual(SOFT.notes);
     });
 
-    it('heard: scales the velocity, keeping the pitch, as a new note', () => {
+    it('heard: leaves a note as written, as the same object, at any volume', () => {
       const { looper, id, layer } = looperWith(SOFT);
       looper.setVolume(id, 0.5);
-      const heard = looper.heard(layer, layer.notes[0]);
-      expect(heard).not.toBe(layer.notes[0]);
-      expect(heard).toMatchObject({ pitch: 60, drum: false });
-      expect(heard.velocity).toBeCloseTo(0.4);
+      expect(looper.heard(layer, layer.notes[0])).toBe(layer.notes[0]);
     });
 
-    it('heard: moves the pitch and scales the velocity together', () => {
+    it('heard: moves the pitch and keeps the velocity at any volume', () => {
       const { looper, id, layer } = looperWith(BASS);
       looper.shiftOctave(id, 1);
       looper.setVolume(id, 0.5);
-      expect(looper.heard(layer, layer.notes[0])).toMatchObject({ pitch: 72, velocity: 0.5 });
-    });
-
-    it('plays a restored layer at its volume', () => {
-      playingLooper([{ ...BASS, volume: 0.5 }]);
-      barPitches(0);
-      expect(velocities()).toEqual([0.5]);
+      expect(looper.heard(layer, layer.notes[0])).toMatchObject({
+        pitch: 72,
+        velocity: 1,
+      });
     });
   });
 
@@ -1139,11 +1222,11 @@ describe('Looper', () => {
       playingLooper([TWO_BARS]);
       fireStep(0);
       expect(playNote).toHaveBeenCalledTimes(1);
-      expect(playNote).toHaveBeenCalledWith(TWO_BARS.notes[0], 'piano', 0.5, 1, undefined);
+      expect(playNote).toHaveBeenCalledWith(TWO_BARS.notes[0], 'piano', 0.5, 1, undefined, expect.any(Number));
       fireStep(STEP);
       expect(playNote).toHaveBeenCalledTimes(1);
       fireStep(192, 3);
-      expect(playNote).toHaveBeenLastCalledWith(TWO_BARS.notes[1], 'piano', 0.5, 3, undefined);
+      expect(playNote).toHaveBeenLastCalledWith(TWO_BARS.notes[1], 'piano', 0.5, 3, undefined, expect.any(Number));
     });
 
     it('delays a note that falls inside a step by its distance from the step', () => {
@@ -1338,12 +1421,20 @@ describe('Looper', () => {
 
     it('leaves a loop that already fills the song as it is', () => {
       const looper = restoredLooper([A, TWO_BARS]);
-      expect(looper.layers[0]).toMatchObject({ bars: 2, end: null, notes: A.notes });
+      expect(looper.layers[0]).toMatchObject({
+        bars: 2,
+        end: null,
+        notes: A.notes,
+      });
     });
 
     it('leaves a loop that did not repeat as it is', () => {
       const looper = restoredLooper([{ ...A, repeat: false }, SPAN_8]);
-      expect(looper.layers[0]).toMatchObject({ bars: 2, end: null, notes: A.notes });
+      expect(looper.layers[0]).toMatchObject({
+        bars: 2,
+        end: null,
+        notes: A.notes,
+      });
     });
 
     it('sounds the same: the repeats come round bar after bar to the song end, then Play stops', () => {
@@ -1366,12 +1457,18 @@ describe('Looper', () => {
 
     it('leaves a short layer short in a current save, which has no repeat to write out', () => {
       const looper = restoredLooper(loaded(loopsOf([TWO_BARS, SPAN_8])).layers);
-      expect(looper.layers[0]).toMatchObject({ bars: 2, notes: TWO_BARS.notes });
+      expect(looper.layers[0]).toMatchObject({
+        bars: 2,
+        notes: TWO_BARS.notes,
+      });
     });
 
     it('leaves a short layer short in a version 1 save that said it did not repeat', () => {
       const looper = restoredLooper(loaded(loopsOf([{ ...TWO_BARS, repeat: false }, SPAN_8], { version: 1 })).layers);
-      expect(looper.layers[0]).toMatchObject({ bars: 2, notes: TWO_BARS.notes });
+      expect(looper.layers[0]).toMatchObject({
+        bars: 2,
+        notes: TWO_BARS.notes,
+      });
     });
   });
 
@@ -1459,15 +1556,15 @@ describe('Looper', () => {
       expect(heardNotes(looper)).toEqual([]);
     });
 
-    it('answers each note as heard: moved by the layer octave and played at its volume', () => {
+    it('answers each note as heard: moved by the layer octave, as hard as it was struck at any volume', () => {
       const looper = restoredLooper([BASS, KICK]);
       for (const layer of looper.layers) {
         looper.shiftOctave(layer.id, 1);
         looper.setVolume(layer.id, 0.5);
       }
       const [bass, kick] = looper.songNotes();
-      expect(bass.note).toMatchObject({ pitch: 72, velocity: 0.5 });
-      expect(kick.note).toMatchObject({ pitch: 2, drum: true, velocity: 0.5 });
+      expect(bass.note).toMatchObject({ pitch: 72, velocity: 1 });
+      expect(kick.note).toMatchObject({ pitch: 2, drum: true, velocity: 1 });
     });
 
     it('answers a note as written, with its length and no pedal, while the pedal is up', () => {
@@ -1476,7 +1573,11 @@ describe('Looper', () => {
     });
 
     it('lets a piano note ring on to the next bar line while the pedal is down, and a drum hit not', () => {
-      const looper = restoredLooper([layerOf('Held', 2, [note(0, 60), hit(96, 2), note(BAR + 384, 62)], { pedal: true })]);
+      const looper = restoredLooper([
+        layerOf('Held', 2, [note(0, 60), hit(96, 2), note(BAR + 384, 62)], {
+          pedal: true,
+        }),
+      ]);
       expect(looper.songNotes().map(({ tick, ticks, pedal }) => ({ tick, ticks, pedal }))).toEqual([
         { tick: 0, ticks: BAR, pedal: true },
         { tick: 96, ticks: 1, pedal: false },
@@ -1486,7 +1587,10 @@ describe('Looper', () => {
 
     it('answers the same song whether or not it plays, from whichever start bar, round whichever region', () => {
       const resting = restoredLooper([TWO_BARS]);
-      const elsewhere = playingLooper([TWO_BARS], { startBar: 1, region: { from: 1, to: 2 } });
+      const elsewhere = playingLooper([TWO_BARS], {
+        startBar: 1,
+        region: { from: 1, to: 2 },
+      });
       expect(elsewhere.layers[0].playing).toBe(true);
       expect(heardNotes(elsewhere)).toEqual(heardNotes(resting));
       expect(heardNotes(elsewhere)).toHaveLength(4);
@@ -1534,7 +1638,7 @@ describe('Looper', () => {
       const looper = restoredLooper([SOUNDING]);
       looper.toggleMute(looper.layers[0].id);
       looper.preview(looper.layers[0], SOUNDING.notes[0]);
-      expect(playNote).toHaveBeenCalledWith(SOUNDING.notes[0], 'violin', 0.5, 0);
+      expect(playNote).toHaveBeenCalledWith(SOUNDING.notes[0], 'violin', 0.5, 0, undefined, looper.layers[0].id);
     });
   });
 
@@ -1632,10 +1736,19 @@ describe('Looper', () => {
     });
 
     it('keeps what a note was written with, moving only its start', () => {
-      const written = { tick: 10, duration: 100, pitch: 50, drum: false, velocity: 0.5 };
+      const written = {
+        tick: 10,
+        duration: 100,
+        pitch: 50,
+        drum: false,
+        velocity: 0.5,
+      };
       const { looper, id } = looperWith(layerOf('One', 2, [written]));
       looper.duplicate([id], { from: 0, to: 1 });
-      expect(looper.layers[0].notes).toContainEqual({ ...written, tick: BAR + 10 });
+      expect(looper.layers[0].notes).toContainEqual({
+        ...written,
+        tick: BAR + 10,
+      });
       expect(looper.layers[0].notes).toContainEqual(written);
     });
 
@@ -1723,7 +1836,11 @@ describe('Looper', () => {
 
     it('can be reverted: the bars, notes and end come back', () => {
       const { looper, id } = looperWith({ ...PHRASE, end: 2 });
-      const before = { bars: 2, end: 2, notes: structuredClone(looper.layers[0].notes) };
+      const before = {
+        bars: 2,
+        end: 2,
+        notes: structuredClone(looper.layers[0].notes),
+      };
       looper.duplicate([id], { from: 0, to: 2 });
       expect(looper.canRevert).toBe(true);
       looper.revert();
@@ -1905,7 +2022,11 @@ describe('Looper', () => {
 
     it('can be reverted: the bars, notes and end come back', () => {
       const { looper, id } = looperWith({ ...THREE, end: 2 });
-      const before = { bars: 3, end: 2, notes: structuredClone(looper.layers[0].notes) };
+      const before = {
+        bars: 3,
+        end: 2,
+        notes: structuredClone(looper.layers[0].notes),
+      };
       looper.deleteSection(id, { from: 1, to: 2 });
       expect(looper.canRevert).toBe(true);
       looper.revert();
@@ -2065,7 +2186,12 @@ describe('Looper', () => {
 
     it('can be reverted: from, bars, notes and end come back', () => {
       const { looper, id } = looperWith({ ...THREE, end: 2 });
-      const before = { from: 0, bars: 3, end: 2, notes: structuredClone(looper.layers[0].notes) };
+      const before = {
+        from: 0,
+        bars: 3,
+        end: 2,
+        notes: structuredClone(looper.layers[0].notes),
+      };
       looper.moveSection(id, { from: 0, to: 1 }, 1);
       expect(looper.layers[0].from).toBe(BAR);
       expect(looper.canRevert).toBe(true);
@@ -2222,7 +2348,11 @@ describe('Looper', () => {
 
     it('can be reverted: the bars, notes and end come back', () => {
       const { looper, id } = looperWith([{ ...THREE, end: 3 }]);
-      const before = { bars: 3, end: 3, notes: structuredClone(looper.layers[0].notes) };
+      const before = {
+        bars: 3,
+        end: 3,
+        notes: structuredClone(looper.layers[0].notes),
+      };
       looper.insertBars(id, { from: 0, to: 1 });
       expect(looper.layers[0].bars).toBe(4);
       expect(looper.canRevert).toBe(true);
@@ -2362,7 +2492,11 @@ describe('Looper', () => {
 
     it('can be reverted: the bars, notes and end come back', () => {
       const { looper, id } = looperWith([{ ...THREE, end: 3 }]);
-      const before = { bars: 3, end: 3, notes: structuredClone(looper.layers[0].notes) };
+      const before = {
+        bars: 3,
+        end: 3,
+        notes: structuredClone(looper.layers[0].notes),
+      };
       looper.removeBars(id, { from: 1, to: 2 });
       expect(looper.layers[0].bars).toBe(2);
       expect(looper.canRevert).toBe(true);
@@ -2463,7 +2597,10 @@ describe('Looper', () => {
     });
 
     it('moves the start bar and the region up with the bars cut before them', () => {
-      const looper = looperWithLayer({ startBar: 3, region: { from: 1, to: 4 } });
+      const looper = looperWithLayer({
+        startBar: 3,
+        region: { from: 1, to: 4 },
+      });
       looper.deleteBars([0, 2]);
       expect(looper.startBar).toBe(1);
       expect(looper.region).toEqual({ from: 0, to: 2 });
@@ -2601,7 +2738,10 @@ describe('Looper', () => {
     });
 
     it('puts back the start bar and region a delete moved', () => {
-      const { looper } = looperWithClip({ startBar: 3, region: { from: 1, to: 2 } });
+      const { looper } = looperWithClip({
+        startBar: 3,
+        region: { from: 1, to: 2 },
+      });
       looper.deleteBars([0, 1]);
       expect(looper.region).toBeNull();
       looper.revert();
@@ -2690,7 +2830,13 @@ describe('Looper', () => {
   });
 
   describe('preview', () => {
-    const NOTE = { tick: 0, duration: 192, pitch: 64, drum: false, velocity: 0.7 };
+    const NOTE = {
+      tick: 0,
+      duration: 192,
+      pitch: 64,
+      drum: false,
+      velocity: 0.7,
+    };
 
     it('sounds the note at once for its length in seconds', () => {
       const looper = newLooper();
@@ -2698,7 +2844,7 @@ describe('Looper', () => {
       looper.setBpm(120);
       looper.preview(looper.layers[0], NOTE);
       expect(playNote).toHaveBeenCalledTimes(1);
-      expect(playNote).toHaveBeenCalledWith(NOTE, 'piano', 0.5, 0);
+      expect(playNote).toHaveBeenCalledWith(NOTE, 'piano', 0.5, 0, undefined, looper.layers[0].id);
     });
 
     it('sounds even when every layer is muted', () => {
@@ -2859,7 +3005,13 @@ describe('Looper', () => {
     };
 
     /** The same loops in 4/4 and uncut, from bar 1 with no region, to play through bars of BAR ticks. */
-    const SAVED_4_4: SavedLoops = { ...SAVED, signature: '4/4', cuts: [], startBar: 0, region: null };
+    const SAVED_4_4: SavedLoops = {
+      ...SAVED,
+      signature: '4/4',
+      cuts: [],
+      startBar: 0,
+      region: null,
+    };
 
     it('snapshots the tempo, meter, quantize, cuts, start bar, region and the layers worth saving', () => {
       const looper = newLooper();
@@ -2890,7 +3042,11 @@ describe('Looper', () => {
             from: 0,
             end: null,
             octave: 0,
+            semitones: 0,
             volume: 1,
+            pan: 0,
+            reverb: 0.2,
+            drums: false,
             pedal: false,
             sound: 'piano',
           },
@@ -2909,7 +3065,10 @@ describe('Looper', () => {
       recordOneNote(looper);
       looper.moveClip(looper.layers[0].id, 2);
       looper.setClipEnd(looper.layers[0].id, 5);
-      expect(looper.snapshot().layers[0]).toMatchObject({ from: 2 * BAR, end: 5 });
+      expect(looper.snapshot().layers[0]).toMatchObject({
+        from: 2 * BAR,
+        end: 5,
+      });
     });
 
     it('snapshots a layer played octaves up or down', () => {
@@ -2925,13 +3084,20 @@ describe('Looper', () => {
       recordOneNote(looper);
       looper.setVolume(looper.layers[0].id, 0.3);
       looper.togglePedal(looper.layers[0].id);
-      expect(looper.snapshot().layers[0]).toMatchObject({ volume: 0.3, pedal: true });
+      expect(looper.snapshot().layers[0]).toMatchObject({
+        volume: 0.3,
+        pedal: true,
+      });
     });
 
     it('restores the tempo, meter and quantize', () => {
       const looper = newLooper();
       looper.restore(SAVED);
-      expect(looper).toMatchObject({ bpm: 120, signature: '3/4', quantize: '1/16' });
+      expect(looper).toMatchObject({
+        bpm: 120,
+        signature: '3/4',
+        quantize: '1/16',
+      });
       expect(tone.transport.bpm.value).toBe(120);
     });
 
@@ -2939,7 +3105,11 @@ describe('Looper', () => {
       const looper = newLooper();
       looper.deleteBars([0]);
       looper.restore(SAVED);
-      expect(looper).toMatchObject({ cuts: [1, 3], startBar: 1, region: { from: 1, to: 3 } });
+      expect(looper).toMatchObject({
+        cuts: [1, 3],
+        startBar: 1,
+        region: { from: 1, to: 3 },
+      });
       expect(looper.canRevert).toBe(false);
     });
 
@@ -2947,8 +3117,16 @@ describe('Looper', () => {
       const looper = newLooper();
       looper.restore(SAVED);
       expect(looper.layers).toHaveLength(2);
-      expect(looper.layers[0]).toMatchObject({ ...SAVED.layers[0], drums: false, playing: false });
-      expect(looper.layers[1]).toMatchObject({ ...SAVED.layers[1], drums: true, playing: false });
+      expect(looper.layers[0]).toMatchObject({
+        ...SAVED.layers[0],
+        drums: false,
+        playing: false,
+      });
+      expect(looper.layers[1]).toMatchObject({
+        ...SAVED.layers[1],
+        drums: true,
+        playing: false,
+      });
       expect(looper.layers[0].id).not.toBe(looper.layers[1].id);
     });
 
@@ -2985,81 +3163,6 @@ describe('Looper', () => {
     });
   });
 
-  describe('startClick and stopClick', () => {
-    it('starts the stopped transport from position 0 and reports the change', () => {
-      const looper = newLooper();
-      tone.transport.position = '3:0:0';
-      onChange.mockClear();
-      looper.startClick();
-      expect(tone.transport.position).toBe(0);
-      expect(tone.transport.start).toHaveBeenCalledWith(0);
-      expect(onChange).toHaveBeenCalledTimes(1);
-    });
-
-    it('does nothing when the transport is already started', () => {
-      const looper = newLooper();
-      tone.transport.state = 'started';
-      tone.transport.position = '3:0:0';
-      onChange.mockClear();
-      looper.startClick();
-      expect(tone.transport.start).not.toHaveBeenCalled();
-      expect(tone.transport.position).toBe('3:0:0');
-      expect(onChange).not.toHaveBeenCalled();
-    });
-
-    it('stops the transport it started and clears the beat', () => {
-      const looper = newLooper();
-      looper.startClick();
-      looper.beat = { bar: 1, beat: 2, countIn: false, left: null };
-      onChange.mockClear();
-      looper.stopClick();
-      expect(tone.transport.stop).toHaveBeenCalledTimes(1);
-      expect(looper.beat).toBeNull();
-      expect(onChange).toHaveBeenCalledTimes(1);
-    });
-
-    it('does nothing the second time', () => {
-      const looper = newLooper();
-      looper.startClick();
-      looper.stopClick();
-      onChange.mockClear();
-      looper.stopClick();
-      expect(tone.transport.stop).toHaveBeenCalledTimes(1);
-      expect(onChange).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when the click was never started', () => {
-      const looper = newLooper();
-      tone.transport.state = 'started';
-      looper.beat = { bar: 1, beat: 1, countIn: false, left: null };
-      onChange.mockClear();
-      looper.stopClick();
-      expect(tone.transport.stop).not.toHaveBeenCalled();
-      expect(looper.beat).toEqual({ bar: 1, beat: 1, countIn: false, left: null });
-      expect(onChange).not.toHaveBeenCalled();
-    });
-
-    it('leaves the transport running when a recording began after the click', () => {
-      const looper = newLooper();
-      looper.startClick();
-      looper.record();
-      looper.stopClick();
-      expect(tone.transport.stop).not.toHaveBeenCalled();
-      expect(tone.transport.state).toBe('started');
-    });
-
-    it('leaves the transport running when a layer is playing', () => {
-      const looper = newLooper();
-      recordOneNote(looper);
-      tone.transport.state = 'stopped';
-      looper.startClick();
-      looper.stopClick();
-      expect(tone.transport.stop).not.toHaveBeenCalled();
-      expect(tone.transport.state).toBe('started');
-    });
-  });
-
-  /** Three bars, one note in each: 60, 61 and 62. */
   const THREE_NOTES = layerOf('Three', 3, [note(0, 60), note(BAR, 61), note(2 * BAR, 62)]);
 
   /** A looper restored from `layers`, with the layers' ids in order. */
@@ -3117,13 +3220,212 @@ describe('Looper', () => {
       expect(looper.canRevert).toBe(false);
     });
 
-    it('puts a layer recorded after the move last when reverted', () => {
+    it('takes back a recording first, then the move before it', () => {
       const { looper, ids } = loopersWith([BASS, LEAD]);
       looper.moveLayer(ids[1], 0);
       recordOneNote(looper);
       looper.revert();
-      expect(names(looper).slice(0, 2)).toEqual(['Bass', 'Lead']);
-      expect(looper.layers).toHaveLength(3);
+      expect(names(looper)).toEqual(['Lead', 'Bass']);
+      looper.revert();
+      expect(names(looper)).toEqual(['Bass', 'Lead']);
+    });
+  });
+
+  describe('redo', () => {
+    const names = (looper: Looper) => looper.layers.map((layer) => layer.name);
+
+    it('makes an undone change again, and Undo takes it back once more', () => {
+      const { looper, ids } = loopersWith([BASS, LEAD]);
+      looper.deleteLayer(ids[0]);
+      looper.revert();
+      expect(looper.canRedo).toBe(true);
+      looper.redo();
+      expect(names(looper)).toEqual(['Lead']);
+      expect(looper.canRedo).toBe(false);
+      looper.revert();
+      expect(names(looper)).toEqual(['Bass', 'Lead']);
+    });
+
+    it('has nothing to redo once a new change is made', () => {
+      const { looper, ids } = loopersWith([BASS, LEAD]);
+      looper.moveLayer(ids[1], 0);
+      looper.revert();
+      looper.deleteLayer(ids[0]);
+      expect(looper.canRedo).toBe(false);
+    });
+
+    it('puts back the start bar and region a redone bar delete moved', () => {
+      const { looper } = loopersWith([TWO_BARS], { startBar: 1 });
+      looper.deleteBars([0]);
+      looper.revert();
+      expect(looper.startBar).toBe(1);
+      looper.redo();
+      expect(looper.startBar).toBe(0);
+      expect(looper.cuts).toEqual([0]);
+    });
+
+    it('undoes and redoes an edit of notes made as a step', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.setLoop(ids[0], { bars: 1, notes: [note(0, 65)] }, true);
+      looper.revert();
+      expect(sortedNotes(looper.layers[0])).toEqual([[0, 60]]);
+      looper.redo();
+      expect(sortedNotes(looper.layers[0])).toEqual([[0, 65]]);
+    });
+  });
+
+  describe('tracks to record into', () => {
+    it('adds an empty one-bar track at the start bar with the keyboard sound, armed', () => {
+      const looper = restoredLooper([BASS], { startBar: 2 });
+      looper.setKeyboardSound('violin');
+      looper.addTrack(false);
+      const added = looper.layers[1];
+      expect(added).toMatchObject({
+        bars: 1,
+        notes: [],
+        from: 2 * BAR,
+        sound: 'violin',
+        drums: false,
+      });
+      expect(looper.armed).toBe(added.id);
+    });
+
+    it('keeps an empty drum track a drum track across a save', () => {
+      const looper = newLooper();
+      looper.addTrack(true);
+      const saved = looper.snapshot();
+      looper.restore(saved);
+      expect(looper.layers[0].drums).toBe(true);
+    });
+
+    it('arms a track, and disarms it when armed again', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.arm(ids[0]);
+      expect(looper.armed).toBe(ids[0]);
+      looper.arm(ids[0]);
+      expect(looper.armed).toBeNull();
+    });
+
+    it('records into the armed track beside its notes, making no new track', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.arm(ids[0]);
+      recordOneNote(looper, 67);
+      expect(looper.layers).toHaveLength(1);
+      expect(sortedNotes(looper.layers[0])).toEqual([
+        [0, 60],
+        [0, 67],
+      ]);
+    });
+
+    it('grows the armed clip backwards to hold a take played before it', () => {
+      const { looper, ids } = loopersWith([layerOf('Late', 1, [note(0, 60)], { from: 2 * BAR })]);
+      looper.arm(ids[0]);
+      recordOneNote(looper, 67);
+      const [layer] = looper.layers;
+      expect(layer.from).toBe(0);
+      expect(layer.bars).toBe(3);
+      expect(sortedNotes(layer)).toEqual([
+        [0, 67],
+        [2 * BAR, 60],
+      ]);
+    });
+
+    it('places an empty armed track where the take was played', () => {
+      const looper = restoredLooper([], { startBar: 3 });
+      looper.addTrack(false);
+      looper.setStart(1);
+      recordOneNote(looper);
+      expect(looper.layers[0]).toMatchObject({ from: BAR, bars: 1 });
+    });
+
+    it('takes an overdub back with Undo', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.arm(ids[0]);
+      recordOneNote(looper, 67);
+      looper.revert();
+      expect(sortedNotes(looper.layers[0])).toEqual([[0, 60]]);
+    });
+
+    it('disarms when the armed track is deleted', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.arm(ids[0]);
+      looper.deleteLayer(ids[0]);
+      expect(looper.armed).toBeNull();
+    });
+  });
+
+  describe('duplicateLayer', () => {
+    it('puts a copy right below, named as a copy, with the same notes and settings', () => {
+      const { looper, ids } = loopersWith([layerOf('Bass', 1, [note(0, 60)], { sound: 'bass', volume: 0.5 }), LEAD]);
+      looper.duplicateLayer(ids[0]);
+      expect(looper.layers.map((layer) => layer.name)).toEqual(['Bass', 'Bass copy', 'Lead']);
+      expect(looper.layers[1]).toMatchObject({
+        sound: 'bass',
+        volume: 0.5,
+        notes: looper.layers[0].notes,
+      });
+      expect(looper.layers[1].id).not.toBe(ids[0]);
+      looper.revert();
+      expect(looper.layers).toHaveLength(2);
+    });
+  });
+
+  describe('quantizeLayer', () => {
+    it('snaps where notes start to the grid and can be undone', () => {
+      const { looper, ids } = loopersWith([layerOf('Loose', 1, [note(10, 60), note(200, 62), note(BAR - 5, 64)])]);
+      looper.setQuantize('1/4');
+      looper.quantizeLayer(ids[0]);
+      expect(sortedNotes(looper.layers[0])).toEqual([
+        [0, 60],
+        [192, 62],
+        [BAR - 192, 64],
+      ]);
+      looper.revert();
+      expect(sortedNotes(looper.layers[0])[0]).toEqual([10, 60]);
+    });
+
+    it('does nothing with quantize off', () => {
+      const { looper, ids } = loopersWith([layerOf('Loose', 1, [note(10, 60)])]);
+      looper.setQuantize('Off');
+      looper.quantizeLayer(ids[0]);
+      expect(looper.canRevert).toBe(false);
+    });
+  });
+
+  describe('semitones, pan and reverb', () => {
+    it('plays a layer its semitones up on top of its octave, drum hits staying', () => {
+      const { looper, ids } = loopersWith([layerOf('Mixed', 1, [note(0, 60), hit(0, 2)], { octave: 1 })]);
+      looper.shiftSemitones(ids[0], 1);
+      looper.shiftSemitones(ids[0], 1);
+      const [layer] = looper.layers;
+      expect(looper.heard(layer, layer.notes[0]).pitch).toBe(74);
+      expect(looper.heard(layer, layer.notes[1]).pitch).toBe(2);
+    });
+
+    it('keeps semitones within eleven either way', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      for (let i = 0; i < 20; i++) looper.shiftSemitones(ids[0], -1);
+      expect(looper.layers[0].semitones).toBe(-11);
+    });
+
+    it('keeps pan within the speakers and reverb within 0–1', () => {
+      const { looper, ids } = loopersWith([BASS]);
+      looper.setPan(ids[0], -3);
+      looper.setReverb(ids[0], 2);
+      expect(looper.layers[0]).toMatchObject({ pan: -1, reverb: 1 });
+    });
+  });
+
+  describe('metronome level', () => {
+    it('sets how loud the click is, kept within 0–1', () => {
+      const looper = newLooper();
+      looper.setClickLevel(1);
+      const full = (looper as unknown as { click: { volume: { value: number } } }).click.volume.value;
+      looper.setClickLevel(0.5);
+      const half = (looper as unknown as { click: { volume: { value: number } } }).click.volume.value;
+      expect(full - half).toBeCloseTo(6.02, 2);
+      looper.setClickLevel(7);
+      expect(looper.clickLevel).toBe(1);
     });
   });
 
@@ -3256,7 +3558,11 @@ describe('Looper', () => {
   describe('paste', () => {
     type Tracks = Parameters<Looper['paste']>[0];
     /** A copied piano track: each argument is one bar's notes, or null for a bar outside the clip. */
-    const trackOf = (...bars: (LoopNote[] | null)[]): Tracks[number] => ({ id: 0, drums: false, bars });
+    const trackOf = (...bars: (LoopNote[] | null)[]): Tracks[number] => ({
+      id: 0,
+      drums: false,
+      bars,
+    });
 
     it('overwrites the bars it lands on', () => {
       const { looper, ids } = loopersWith([THREE_NOTES]);
