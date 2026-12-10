@@ -99,3 +99,11 @@ ending with tests, typecheck and build green.
 - **An acoustic drum kit**: skipped for now. It needs sample files of our own.
 
 Nothing else is open in this plan.
+
+## Decisions (user)
+
+- 2026-12-10: arm, mute and solo stay icons with tooltips, not the letters R, M, S.
+- 2026-12-10: a track has Mute only, no play/stop of its own (replaces D3 of tracks-view.md).
+- 2026-12-10: which larger item came next was left to Claude; quantize and swing were taken, as they
+  needed nothing from outside the app.
+- 2026-12-10: server-side projects and an acoustic drum kit are deferred (see Deferred above).

@@ -104,7 +104,7 @@ export class Instruments {
   /** the sound each key held live plays, to let go of the same one */
   private readonly held = new Map<number, Sound>();
   private readonly context = Tone.getContext().rawContext as BaseAudioContext;
-  private readonly options = { ...smplrOptions(), loader: sharedLoader(this.context) };
+  private options: Partial<SmplrOptions> = { ...smplrOptions(), loader: sharedLoader(this.context) };
   readonly desk = new Desk();
 
   /** `onState` hears when a sound loads or fails. */
@@ -174,6 +174,8 @@ export class Instruments {
   dispose() {
     for (const { smplr, ready } of this.loaded.values()) whenLoaded(ready, () => smplr.dispose());
     this.loaded.clear();
+    // the loader holds every decoded sample, gigabytes for a grand piano: whatever still holds this must not hold them
+    this.options = {};
     this.desk.dispose();
   }
 
