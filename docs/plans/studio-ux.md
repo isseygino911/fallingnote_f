@@ -30,10 +30,15 @@ ending with tests, typecheck and build green.
   (name, length, undo, redo, close) and `useLoopEdit` the edit-then-one-step
   logic. `PianoRoll.tsx` no longer draws drum tracks.
 
+## Slice 3 — done 2026-12-10 (uncommitted)
+
+- **Starter beats.** The empty state offers four one-bar drum patterns
+  (`starterBeats.ts`). A click makes the drum track at the beat's tempo and
+  plays it round; it is not left armed, so Record starts a new track over it.
+  Drums are matched to pads by name.
+
 ## Next slices, in order
 
-3. **Starter beats**: from the empty state, one click lays down a drum pattern
-   and a tempo to play over.
 4. **Song key**: a key and scale for the project; the note editor shades the
    notes outside it and can snap to it; the on-screen keys mark it.
 5. **Narrow screens and touch**: the toolbar and panels under 720px; visible

@@ -3559,3 +3559,33 @@ button.step-cell[aria-pressed='true'] {
   inset: 0 10px 0 calc(var(--pad) + 3px);
   pointer-events: none;
 }
+
+/* ---------- the empty studio: a drum beat to start a song from ---------- */
+
+.starter-beats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.starter-beats > button {
+  display: grid;
+  gap: 2px;
+  min-width: 96px;
+  padding: 8px 14px;
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.starter-beats > button:hover:not(:disabled) {
+  border-color: var(--drum);
+}
+
+.starter-beats small {
+  color: var(--muted);
+  font: 500 11px var(--mono);
+}

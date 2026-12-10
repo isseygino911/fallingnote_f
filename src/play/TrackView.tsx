@@ -18,7 +18,10 @@ import {
 } from './LoopBar.tsx';
 import type { CopiedTrack, Layer, Looper, Span } from './looper.ts';
 import { MAX_OCTAVE, MAX_SEMITONES } from './looper.ts';
+import { barSteps } from './loopEdit.ts';
 import { PianoRoll } from './PianoRoll.tsx';
+import type { StarterBeat } from './starterBeats.ts';
+import { beatLoop, STARTER_BEATS } from './starterBeats.ts';
 
 /** How many bars can be shown at once, zoomed in to out; scroll for the rest, and the view follows the playhead. */
 const ZOOMS = [4, 8, 16, 32, 64];
@@ -576,6 +579,23 @@ export function TrackView({
     looper.addTrack(drums);
     setEditing(looper.armed);
   };
+  /**
+   * Starts the song from a drum beat: a drum track holding it, at its tempo in 4/4, going round
+   * at once to play over. Record then makes a new track beside it. One Undo takes the track back.
+   */
+  const startWith = (beat: StarterBeat) => {
+    looper.setSignature('4/4');
+    looper.setBpm(beat.bpm);
+    looper.together(() => {
+      looper.addTrack(true);
+      const id = looper.armed!;
+      looper.setLoop(id, beatLoop(beat, looper.barTicks / barSteps('4/4'), pads));
+      looper.renameLayer(id, `${beat.name} beat`);
+      looper.arm(null);
+    });
+    looper.setRepeat(true);
+    looper.playAll();
+  };
   const first = Math.min(...selected);
   // the selected bars as one span, to go round
   const picked = selected.length ? { from: first, to: Math.max(...selected) + 1 } : null;
@@ -1019,7 +1039,21 @@ export function TrackView({
             </ul>
           ) : (
             <div className="tracks-empty">
-              <strong>Make your first track</strong>
+              <strong>Start with a beat</strong>
+              <div className="starter-beats" role="group" aria-label="Start with a beat">
+                {STARTER_BEATS.map((beat) => (
+                  <button
+                    key={beat.name}
+                    type="button"
+                    data-tip={`A ${beat.name} drum beat at ${beat.bpm} BPM, playing round and round to play along to. Change it on its step grid`}
+                    onClick={() => startWith(beat)}
+                  >
+                    {beat.name}
+                    <small>{beat.bpm} BPM</small>
+                  </button>
+                ))}
+              </div>
+              <strong>Or record your own</strong>
               <ol>
                 <li>
                   Press <b>Record</b>, wait for the count of four, then play: click the piano below, type on your computer

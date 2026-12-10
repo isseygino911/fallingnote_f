@@ -99,6 +99,11 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   the view turns a page when the playhead leaves it. **↶ ↷** undo and redo (⌘Z, ⇧⌘Z) every change to the tracks:
   recordings, note edits from the note editor and the sheet, and deletes,
   moves, trims, copies and pastes.
+- With no tracks yet, **Start with a beat** offers drum patterns (Pop, Hip-hop,
+  House, Rock; `starterBeats.ts`). One click makes a drum track of that beat at
+  its tempo in 4/4 and plays it round with Loop on, to play along to; one Undo
+  takes it back. Each drum goes to the pad named for it, so changed pads are
+  respected, and a kit with no clap claps on its snare.
 - Step grid (a drum track's editor): a row for each pad and a cell for each
   sixteenth. Click a cell to put a hit there or take it out; drag along a row
   to fill or clear a run, which is one Undo. **+ Drum track** opens it.
