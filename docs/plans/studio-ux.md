@@ -92,8 +92,10 @@ ending with tests, typecheck and build green.
 - The toolbar is two rows below 1900px: with Swing and Key its display no
   longer fits three zones across (it overflowed after Key was added).
 
-## Next slices, in order
+## Deferred (user, 2026-12-10)
 
-9. **Projects kept on the backend**, so clearing the browser does not lose
-   them. Needs a backend route and a decision on accounts.
-10. **An acoustic drum kit.** Needs samples of our own (smplr has none).
+- **Projects kept on the backend**: not now. With no accounts every project
+  would be shared; revisit when the app has them.
+- **An acoustic drum kit**: skipped for now. It needs sample files of our own.
+
+Nothing else is open in this plan.
