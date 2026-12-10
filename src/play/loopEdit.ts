@@ -68,3 +68,24 @@ export function setBars(loop: Baked, bars: number, barTicks: number): Baked {
   const length = next * barTicks;
   return { bars: next, notes: loop.notes.filter((n) => n.tick < length).map((n) => fitted(n, length)) };
 }
+
+/** Sixteenth-note steps in a bar of `signature`: 16 in 4/4, 12 in 3/4 and 6/8. */
+export function barSteps(signature: string): number {
+  const [beats, unit] = signature.split('/').map(Number);
+  return (beats * 16) / unit;
+}
+
+/** The step, counted from the loop's start, a hit at `tick` falls in. */
+export const stepOf = (tick: number, stepTicks: number) => Math.floor(tick / stepTicks);
+
+/**
+ * A drum loop with step `step` of `pad` switched `on`: a hit put on the step's
+ * start at `velocity` when it has none, or every hit in the step taken out.
+ * The same loop when the step is as asked already.
+ */
+export function setStep(loop: Baked, pad: number, step: number, stepTicks: number, on: boolean, velocity: number): Baked {
+  const inStep = (note: LoopNote) => note.drum && note.pitch === pad && stepOf(note.tick, stepTicks) === step;
+  if (loop.notes.some(inStep) === on) return loop;
+  if (!on) return { ...loop, notes: loop.notes.filter((note) => !inStep(note)) };
+  return { ...loop, notes: [...loop.notes, { tick: step * stepTicks, duration: 1, pitch: pad, drum: true, velocity }] };
+}

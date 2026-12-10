@@ -2393,10 +2393,6 @@ input.layer-volume {
   overflow-y: auto;
 }
 
-.piano-roll.drum-loop .roll-body {
-  grid-template-columns: 104px 1fr;
-}
-
 /* the keys of a piano on its side */
 .roll-keys {
   margin: 0;
@@ -2430,15 +2426,6 @@ input.layer-volume {
 .roll-keys > li.c {
   color: #1c1a15;
   font-weight: 800;
-}
-
-/* drum pads, not keys: their names */
-.roll-keys > li.pad-row {
-  background: var(--surface);
-  box-shadow: inset 0 -1px 0 #000;
-  color: var(--muted);
-  font-size: 10px;
-  text-align: left;
 }
 
 .roll-grid {
@@ -3489,4 +3476,86 @@ input.layer-volume {
   .zone.views .toggle .label {
     display: none;
   }
+}
+
+/* ---------- the step grid: a drum track as a row of sixteenths for each pad ---------- */
+
+.piano-roll.drum-grid .roll-body {
+  display: block;
+  overflow: auto;
+}
+
+.steps {
+  --pad: 104px;
+  --cell: 26px;
+  position: relative;
+  display: grid;
+  gap: 3px;
+  /* at least a comfortable cell a step, and the whole width when the loop is short */
+  min-width: calc(var(--pad) + var(--steps) * var(--cell));
+  padding: 8px 10px 8px 0;
+}
+
+.step-row {
+  display: grid;
+  grid-template-columns: var(--pad) repeat(var(--steps), minmax(0, 1fr));
+  gap: 3px;
+  align-items: stretch;
+}
+
+/* the pad's name stays while the steps scroll under it */
+.step-pad {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 10px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+button.step-cell {
+  min-width: 0;
+  min-height: 26px;
+  padding: 0;
+  border-color: #000;
+  border-radius: 4px;
+  background: #1a1c22;
+  box-shadow: none;
+  touch-action: none;
+}
+
+button.step-cell.odd {
+  background: #22252d;
+}
+
+/* a beat starts here, and a bar: marked on the cell's edge, so every step stays as wide as the next */
+button.step-cell.beat {
+  border-left-color: var(--faint);
+}
+
+button.step-cell.bar {
+  border-left: 2px solid var(--ivory);
+}
+
+button.step-cell:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+button.step-cell[aria-pressed='true'] {
+  border-color: #000;
+  background: var(--track);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--track) 55%, transparent);
+}
+
+/* the playhead runs over the steps, not the pads' names */
+.steps-playhead {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--pad) + 3px);
+  pointer-events: none;
 }

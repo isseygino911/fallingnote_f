@@ -21,10 +21,17 @@ ending with tests, typecheck and build green.
   tracks; the note editor grows into the room. A new track opens in the editor.
 - The empty state says how to make a first track with no MIDI keyboard.
 
+## Slice 2 — done 2026-12-10 (uncommitted)
+
+- **Step grid for drum tracks.** A drum track's editor is `DrumGrid.tsx`: a row
+  per pad, a cell per sixteenth; click toggles a hit, a drag fills or clears a
+  run as one Undo, and a hit put in sounds. `loopEdit.ts` `barSteps`, `stepOf`,
+  `setStep`. `LoopEditor.tsx` is the frame it shares with the note editor
+  (name, length, undo, redo, close) and `useLoopEdit` the edit-then-one-step
+  logic. `PianoRoll.tsx` no longer draws drum tracks.
+
 ## Next slices, in order
 
-2. **Step grid for drum tracks**: the note editor of a drum track as a 16-step
-   grid of big cells per pad (click on, click off), opened by "+ Drum track".
 3. **Starter beats**: from the empty state, one click lays down a drum pattern
    and a tempo to play over.
 4. **Song key**: a key and scale for the project; the note editor shades the

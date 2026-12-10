@@ -2,6 +2,7 @@ import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { Icon } from '../Icon.tsx';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTyping } from './DrumPanel.tsx';
+import { DrumGrid } from './DrumGrid.tsx';
 import { PAD_COUNT } from './drumKits.ts';
 import type { Instruments } from '../clock/instruments.ts';
 import {
@@ -1081,7 +1082,12 @@ export function TrackView({
           </div>
         </div>
       )}
-      {edited && <PianoRoll key={edited.id} looper={looper} layer={edited} pads={pads} onClose={() => setEditing(null)} />}
+      {edited &&
+        (edited.drums ? (
+          <DrumGrid key={edited.id} looper={looper} layer={edited} pads={pads} onClose={() => setEditing(null)} />
+        ) : (
+          <PianoRoll key={edited.id} looper={looper} layer={edited} onClose={() => setEditing(null)} />
+        ))}
     </Page>
   );
 }

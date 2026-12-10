@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PAD_COUNT } from './drumKits.ts';
-import { addNote, moveNotes, removeNotes, resizeNote, setBars, setVelocity, snap } from './loopEdit.ts';
+import { addNote, barSteps, moveNotes, removeNotes, resizeNote, setBars, setStep, setVelocity, snap, stepOf } from './loopEdit.ts';
 import type { Baked, LoopNote } from './loops.ts';
 import { HIGHEST, LOWEST } from './sheet.ts';
 
@@ -169,5 +169,89 @@ describe('setBars', () => {
   it('leaves the loop as it was when the bars are unchanged', () => {
     expect(setBars(LOOP, 1, BAR)).toBe(LOOP);
     expect(setBars(LOOP, 0, BAR)).toBe(LOOP);
+  });
+});
+
+/** A sixteenth note in a 4/4 bar of BAR ticks. */
+const STEP = BAR / 16;
+
+describe('barSteps', () => {
+  it.each([
+    ['4/4', 16],
+    ['3/4', 12],
+    ['6/8', 12],
+    ['2/4', 8],
+  ])('counts the steps of a %s bar as %i', (signature, expected) => {
+    expect(barSteps(signature)).toBe(expected);
+  });
+});
+
+describe('stepOf', () => {
+  it.each([
+    ['at the start of a step', 3 * STEP, 3],
+    ['inside a step', 3 * STEP + 10, 3],
+    ['one tick before the next step', 4 * STEP - 1, 3],
+    ['at the next step', 4 * STEP, 4],
+  ])('puts a tick %s in step %i', (_, tick, expected) => {
+    expect(stepOf(tick, STEP)).toBe(expected);
+  });
+});
+
+describe('setStep', () => {
+  const PAD = 3;
+  const STEP_FIVE = 5 * STEP;
+
+  /** Pad 3 hits in steps 2 (on the start and 34 ticks late) and 3, plus neighbours of the step 2 hits that must survive an off. */
+  const KIT: Baked = {
+    bars: 1,
+    notes: [
+      drum({ tick: 2 * STEP }),
+      drum({ tick: 2 * STEP + 34 }),
+      drum({ tick: 3 * STEP }),
+      drum({ tick: 2 * STEP + 4, pitch: 4 }),
+      piano({ tick: 2 * STEP + 8, pitch: PAD }),
+    ],
+  };
+
+  describe('on', () => {
+    it('adds one hit on the start of an empty step and keeps the other notes', () => {
+      const result = edit(LOOP, (loop) => setStep(loop, PAD, 5, STEP, true, 0.6));
+      expect(result.notes).toEqual([...LOOP.notes, { tick: STEP_FIVE, duration: 1, pitch: PAD, drum: true, velocity: 0.6 }]);
+    });
+
+    it('leaves the loop as it was when the step has a hit', () => {
+      expect(setStep(LOOP, PAD, 2, STEP, true, 0.6)).toBe(LOOP);
+    });
+
+    it('counts a hit off the start of the step', () => {
+      const late: Baked = { bars: 1, notes: [drum({ tick: 2 * STEP + 3 })] };
+      expect(setStep(late, PAD, 2, STEP, true, 0.6)).toBe(late);
+    });
+
+    it('adds a hit when only another pad or a piano note of that pitch is in the step', () => {
+      const result = setStep(KIT, PAD, 7, STEP, true, 1);
+      expect(result.notes).toHaveLength(KIT.notes.length + 1);
+      const other: Baked = { bars: 1, notes: [drum({ tick: STEP_FIVE, pitch: 4 }), piano({ tick: STEP_FIVE, pitch: PAD })] };
+      expect(setStep(other, PAD, 5, STEP, true, 1).notes).toHaveLength(3);
+    });
+
+    it('does not change the bars', () => {
+      expect(setStep(LOOP, PAD, 5, STEP, true, 1).bars).toBe(LOOP.bars);
+    });
+  });
+
+  describe('off', () => {
+    it('removes every hit of the pad in the step, even an off-grid one, and nothing else', () => {
+      const result = edit(KIT, (loop) => setStep(loop, PAD, 2, STEP, false, 1));
+      expect(result.notes).toEqual([KIT.notes[2], KIT.notes[3], KIT.notes[4]]);
+    });
+
+    it('leaves the loop as it was when the step is empty', () => {
+      expect(setStep(KIT, PAD, 5, STEP, false, 1)).toBe(KIT);
+    });
+
+    it('does not change the bars', () => {
+      expect(setStep(KIT, PAD, 2, STEP, false, 1).bars).toBe(KIT.bars);
+    });
   });
 });

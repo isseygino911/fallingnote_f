@@ -99,6 +99,9 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   the view turns a page when the playhead leaves it. **↶ ↷** undo and redo (⌘Z, ⇧⌘Z) every change to the tracks:
   recordings, note edits from the note editor and the sheet, and deletes,
   moves, trims, copies and pastes.
+- Step grid (a drum track's editor): a row for each pad and a cell for each
+  sixteenth. Click a cell to put a hit there or take it out; drag along a row
+  to fill or clear a run, which is one Undo. **+ Drum track** opens it.
 - Note editor (click a track's lane): click to add, drag to move or resize,
   ⇧-click or ⇧-drag to select several notes, which move, delete and take a
   **Velocity** together; a soft note is drawn fainter.
@@ -154,7 +157,8 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   pedal, `octaveShift.ts` the −8/+8 shift. `LoopBar.tsx` is the transport,
   `looper.ts` the tracks, transport, metronome, recording and undo, `loops.ts`
   the meters, quantize and turning a recording into a loop. `TrackView.tsx`
-  is the tracks, `PianoRoll.tsx` the note editor, `Mixer.tsx` the mixer,
+  is the tracks, `PianoRoll.tsx` the note editor, `DrumGrid.tsx` the step grid
+  (both in the frame of `LoopEditor.tsx`), `Mixer.tsx` the mixer,
   `TrackSheet.tsx` and `trackSheet.ts` turn a track into the sheet
   `SheetPanel.tsx` edits, `ProjectBar.tsx` and `exportSong.ts` save and export.
   `src/clock/desk.ts` is the audio desk: a channel per track (pan, reverb
