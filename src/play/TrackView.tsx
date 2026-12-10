@@ -170,6 +170,7 @@ function LaneControl({
   layer,
   start,
   editing,
+  selecting,
   section,
   sectionDrag,
   menu,
@@ -184,6 +185,8 @@ function LaneControl({
   /** the first bar drawn */
   start: number;
   editing: boolean;
+  /** Select is on: a press selects as with ⇧ held, for a touch screen that has no ⇧ */
+  selecting: boolean;
   /** the selected timeline bars of this track's clip */
   section: number[];
   /** the selected section being dragged, on this track and the others selected with it */
@@ -214,7 +217,8 @@ function LaneControl({
     const { box, bar } = barAt(e);
     const edge = box.left + ((clipEnd - start) / PAGE_BARS) * box.width;
     const at = start + Math.floor(bar);
-    const mode = e.shiftKey
+    const mode =
+      e.shiftKey || selecting
       ? 'box'
       : Math.abs(e.clientX - edge) <= EDGE
         ? 'trim'
@@ -259,7 +263,8 @@ function LaneControl({
       return;
     }
     const bar = start + Math.floor(barAt(e).bar);
-    onClickBar(bar, e, looper.loopBar(layer, looper.sourceBar(bar)) !== null);
+    const keys = { shiftKey: e.shiftKey || selecting, metaKey: e.metaKey, ctrlKey: e.ctrlKey };
+    onClickBar(bar, keys, looper.loopBar(layer, looper.sourceBar(bar)) !== null);
   };
   const cancel = () => {
     if (drag?.mode === 'section') onSectionDrag(null);
@@ -500,6 +505,8 @@ export function TrackView({
     bars: number[];
   } | null>(null);
   const [sectionDrag, setSectionDrag] = useState<SectionDrag | null>(null);
+  /** Select is on: presses on the lanes select bars as with ⇧ held */
+  const [selecting, setSelecting] = useState(false);
   /** the bars last copied, to paste */
   const [clipboard, setClipboard] = useState<CopiedTrack[] | null>(null);
   /** a track being dragged up or down by its grip: from where, how far, and the other rows' middles then */
@@ -879,6 +886,16 @@ export function TrackView({
                   <Icon name="zoomIn" />
                 </button>
               </div>
+              <button
+                type="button"
+                className="toggle"
+                aria-pressed={selecting}
+                aria-label="Select bars"
+                data-tip="Select: drag over the tracks to select bars, or tap a bar and then another to select the run between. The same as holding ⇧"
+                onClick={() => setSelecting(!selecting)}
+              >
+                <Icon name="select" />
+              </button>
               {!picked && !region && <span className="ruler-hint">Click a bar to play from it; drag to select bars</span>}
               {picked && (
                 <>
@@ -1025,6 +1042,7 @@ export function TrackView({
                     layer={layer}
                     start={start}
                     editing={layer === edited}
+                    selecting={selecting}
                     section={barsOf(layer)}
                     sectionDrag={boxed.includes(layer) ? sectionDrag : null}
                     menu={layer === boxed[0] ? sectionMenu : null}

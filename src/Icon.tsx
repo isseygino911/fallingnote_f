@@ -23,6 +23,7 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   sustain: 'M4 18h16M6 18V9a6 6 0 0 1 12 0v9',
   duplicate: 'M8 8h12v12H8zM4 16V4h12',
+  select: 'M4 8V4h4M12 4h4M20 8V4M20 12v4M20 20h-4M12 20H8M4 20v-4M4 12v0',
   quantize: 'M4 4v16M10 4v16M16 4v16M22 4v16M4 12h3M10 8h3M16 15h3',
 } as const;
 

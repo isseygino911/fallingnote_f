@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import * as Tone from 'tone';
 import { Icon } from '../Icon.tsx';
 import { Menu } from '../Menu.tsx';
 import type { PadSound } from './drumKits.ts';
 import { download, songMidi, songMp3, songWav } from './exportSong.ts';
 import { EMPTY_LOOPS, deleteSong, loadOpenName, loadSongs, projectPrint, saveOpenName, saveSong } from './loopStore.ts';
 import type { Looper } from './looper.ts';
+import { midiProject } from './midiImport.ts';
 
 /** The audio files the project is exported as, and what makes each. */
 const AUDIO = { WAV: songWav, MP3: songMp3 } as const;
@@ -23,6 +25,7 @@ export function ProjectBar({ looper, pads }: { looper: Looper; pads: PadSound[] 
     format: Format;
     failed: boolean;
   } | null>(null);
+  const [importFailed, setImportFailed] = useState(false);
   const title = name.trim();
   const file = title || 'project';
   const empty = !looper.layers.length;
@@ -50,6 +53,17 @@ export function ProjectBar({ looper, pads }: { looper: Looper; pads: PadSound[] 
     }
   };
   const busy = rendering !== null && !rendering.failed;
+  /** Opens a MIDI file as a new project named after it. */
+  const importMidi = async (file: File) => {
+    const project = midiProject(new Uint8Array(await file.arrayBuffer()), Tone.getTransport().PPQ);
+    setImportFailed(!project);
+    if (!project || !mayDiscard(`Open “${file.name}”?`)) return;
+    looper.stopAll();
+    looper.restore(project);
+    setName(file.name.replace(/\.midi?$/i, ''));
+    // not saved yet: it shows as Edited until it is
+    saveOpenName(localStorage, '');
+  };
   return (
     <section className="bar project" aria-label="Project">
       <form
@@ -145,6 +159,26 @@ export function ProjectBar({ looper, pads }: { looper: Looper; pads: PadSound[] 
           </ul>
         ) : (
           <p className="menu-note">No saved projects yet. Name your project and press Save.</p>
+        )}
+        <label className="button import-midi" data-tip="Open a MIDI file (.mid) as a project: a track for each of its instruments">
+          <Icon name="open" />
+          Import MIDI…
+          <input
+            type="file"
+            className="visually-hidden"
+            accept=".mid,.midi,audio/midi"
+            onChange={(e) => {
+              const [file] = e.target.files ?? [];
+              // the same file can be picked again
+              e.target.value = '';
+              if (file) importMidi(file);
+            }}
+          />
+        </label>
+        {importFailed && (
+          <p className="menu-note error" role="alert">
+            That file could not be read as MIDI.
+          </p>
         )}
       </Menu>
       <div className="group project-export" role="group" aria-label="Export the project">

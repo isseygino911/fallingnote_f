@@ -40,6 +40,11 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 
 ## Play
 
+- Sounds for the keyboard and each track: Piano, Steinway grand, Electric
+  piano, Guitar, Electric bass, Double bass, Violin, Strings, Mellotron violins,
+  Synth pad and Synth lead (`clock/sounds.ts`; the newer five are General MIDI
+  soundfonts through smplr). `LEVELS` in `clock/instruments.ts` brings them to
+  about the same loudness.
 - Three ways to play, all recorded alike. **On screen**: press a key of the
   keyboard at the bottom (lower on the key is louder; drag to run over keys).
   **Typing** (the keyboard button in the toolbar): A to ; are the keys from C4
@@ -88,6 +93,12 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
 - What is recorded is what is heard: the octave shift and the sustain pedal are
   included. A note still sounding at the take's end is cut there. A note struck
   up to a sixteenth early counts as the downbeat.
+- A new track is named for what it plays and its number ("Piano 1", "Violin 2",
+  "Drums 3"); changing its sound renames it, unless you gave it a name.
+- Under 720px wide the Studio is one scrolling column: the toolbar wraps, each
+  track's controls sit over its lane, which gets the whole width, and the
+  keyboard is at the bottom of the page, its keys a fingertip wide: it opens
+  on middle C and a sideways swipe scrolls it.
 - Tracks: each row has a grip to reorder it, play/stop, its name (click to
   rename), **R** (record into it), **M**, **S**, its sound, its level, and a
   **⋯** menu: Sustain (every note rings on to the end of its bar), Octave,
@@ -104,6 +115,13 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   its tempo in 4/4 and plays it round with Loop on, to play along to; one Undo
   takes it back. Each drum goes to the pad named for it, so changed pads are
   respected, and a kit with no clap claps on its snare.
+- **Key** in the toolbar (Any, or one of the 24 major and minor keys;
+  `scale.ts`) is the scale the song uses. The note editor dims the rows outside
+  it and the keyboard gets a dot on each of its keys. It changes no note, and
+  is saved with the project.
+- **Select** (the dashed-box button in the ruler's tools and in the note
+  editor) makes presses select as with ⇧ held: drag a box over bars or notes,
+  or tap them one by one. It is how to select on a touch screen.
 - Step grid (a drum track's editor): a row for each pad and a cell for each
   sixteenth. Click a cell to put a hit there or take it out; drag along a row
   to fill or clear a run, which is one Undo. **+ Drum track** opens it.
@@ -132,6 +150,16 @@ One React app for the whole of Tonika. It talks to the backend's `/api`.
   project (`tonika.project`). A song the Sheet once kept on its own
   (`tonika.sheet`) is adopted as a track named Sheet the first time the Studio
   opens.
+- **Import MIDI…** in the project bar's Open menu opens a `.mid` file as a
+  project named after it (`midiImport.ts`): its tempo and meter (4/4 when the
+  meter is not one of ours), and a track for each instrument, with the sound
+  nearest its General MIDI program. Channel 10 becomes drum tracks of the pads
+  its drums match; other drums are left out. Tempo changes after the first
+  are not followed.
+- **Open in Studio** under More on a song's falling notes opens that song in
+  the Studio as a project of one track, to add tracks to; it replaces the
+  project open there after asking. The song's tempo is not known, so its bars
+  are counted at 120 BPM and do not follow its beat.
 - Drums: the **Drums** button in the top bar opens a side panel of eight pads,
   5–8 on top and 1–4 below. It opens to the right of the keyboard, which narrows
   to make room; under 720px wide it opens under the keyboard instead. It starts

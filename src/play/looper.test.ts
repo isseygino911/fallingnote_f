@@ -168,6 +168,7 @@ const loopsOf = (layers: SavedLayer[], extra: Partial<SavedLoops> = {}): SavedLo
   startBar: 0,
   region: null,
   keyboardSound: 'piano',
+  key: null,
   layers,
   ...extra,
 });
@@ -473,7 +474,7 @@ describe('Looper', () => {
       expect(looper.recording).toBe('off');
       expect(looper.layers).toHaveLength(1);
       expect(looper.layers[0]).toMatchObject({
-        name: 'Loop 1',
+        name: 'Piano 1',
         bars: 1,
         playing: true,
         drums: false,
@@ -847,14 +848,14 @@ describe('Looper', () => {
       expect(looper.layers[0]).toMatchObject({ name: 'Drums 1', drums: true });
     });
 
-    it('names a layer mixing drums and piano "Loop N" and not drums', () => {
+    it('names a layer mixing drums and piano for its sound and not drums', () => {
       const looper = newLooper();
       looper.record();
       looper.hit(0, 1);
       looper.noteOn(60, 1);
       tone.heardTick = 400;
       looper.done();
-      expect(looper.layers[0]).toMatchObject({ name: 'Loop 1', drums: false });
+      expect(looper.layers[0]).toMatchObject({ name: 'Piano 1', drums: false });
     });
 
     it('numbers layers across both kinds', () => {
@@ -866,7 +867,7 @@ describe('Looper', () => {
       looper.hit(1, 1);
       tone.heardTick = 400;
       looper.done();
-      expect(looper.layers.map((layer) => layer.name)).toEqual(['Loop 1', 'Drums 2']);
+      expect(looper.layers.map((layer) => layer.name)).toEqual(['Piano 1', 'Drums 2']);
     });
   });
 
@@ -909,7 +910,7 @@ describe('Looper', () => {
     it('ignores an empty name', () => {
       const { looper, id } = looperWithLayer();
       looper.renameLayer(id, '   ');
-      expect(looper.layers[0].name).toBe('Loop 1');
+      expect(looper.layers[0].name).toBe('Piano 1');
     });
 
     it('removes a deleted layer', () => {
@@ -1605,6 +1606,27 @@ describe('Looper', () => {
       looper.setSound(looper.layers[0].id, 'bass');
       expect(looper.layers[0].sound).toBe('bass');
       expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('names a new track for the sound it plays', () => {
+      const looper = newLooper();
+      looper.setKeyboardSound('violin');
+      looper.addTrack(false);
+      looper.addTrack(true);
+      expect(looper.layers.map((layer) => layer.name)).toEqual(['Violin 1', 'Drums 2']);
+    });
+
+    it('renames a track still named for its sound when the sound changes', () => {
+      const looper = newLooper();
+      looper.addTrack(false);
+      looper.setSound(looper.layers[0].id, 'strings');
+      expect(looper.layers[0].name).toBe('Strings 1');
+    });
+
+    it('keeps a name the user gave when the sound changes', () => {
+      const looper = restoredLooper([BASS]);
+      looper.setSound(looper.layers[0].id, 'strings');
+      expect(looper.layers[0].name).toBe('Bass');
     });
 
     it('changes only the layer it is given', () => {
@@ -2984,6 +3006,7 @@ describe('Looper', () => {
       startBar: 1,
       region: { from: 1, to: 3 },
       keyboardSound: 'bass',
+      key: { tonic: 7, mode: 'major' },
       layers: [
         layerOf('Bass', 2, [{ tick: 0, duration: 190, pitch: 60, drum: false, velocity: 0.8 }], {
           muted: true,
@@ -3032,9 +3055,10 @@ describe('Looper', () => {
         startBar: 1,
         region: { from: 0, to: 1 },
         keyboardSound: 'piano',
+        key: null,
         layers: [
           {
-            name: 'Loop 1',
+            name: 'Piano 1',
             bars: 1,
             notes: layer.notes,
             muted: true,

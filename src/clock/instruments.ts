@@ -24,6 +24,11 @@ const LOADERS: Record<Sound, (context: BaseAudioContext, options: Options) => Sa
   strings: (context, options) => Soundfont(context, { instrument: 'string_ensemble_1', ...options }),
   mellotron: (context, options) => Mellotron(context, { instrument: 'TRON 16VLNS', ...options }),
   bass: (context, options) => Smolken(context, { instrument: 'Arco', ...options }),
+  epiano: (context, options) => Soundfont(context, { instrument: 'electric_piano_1', ...options }),
+  guitar: (context, options) => Soundfont(context, { instrument: 'acoustic_guitar_steel', ...options }),
+  ebass: (context, options) => Soundfont(context, { instrument: 'electric_bass_finger', ...options }),
+  pad: (context, options) => Soundfont(context, { instrument: 'pad_2_warm', ...options }),
+  lead: (context, options) => Soundfont(context, { instrument: 'lead_2_sawtooth', ...options }),
 };
 
 /**
@@ -31,7 +36,21 @@ const LOADERS: Record<Sound, (context: BaseAudioContext, options: Options) => Sa
  * samples come recorded at very different levels. Measured as the loudest
  * 0.4 s of the same five notes at the same velocity, brought to about the Mellotron's.
  */
-const LEVELS: Record<Sound, number> = { piano: 0.8, steinway: 1.9, violin: 4.5, strings: 1.2, mellotron: 1, bass: 1.25 };
+const LEVELS: Record<Sound, number> = {
+  piano: 0.8,
+  steinway: 1.9,
+  violin: 4.5,
+  strings: 1.2,
+  mellotron: 1,
+  bass: 1.25,
+  epiano: 1.3,
+  guitar: 1.5,
+  // as full as the double bass, whose low notes measure louder than they sound
+  ebass: 1,
+  pad: 1.4,
+  // a sawtooth sounds louder than it measures
+  lead: 1.6,
+};
 
 /**
  * smplr's options for Tone's context now. smplr holds back a note more than a

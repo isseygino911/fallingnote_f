@@ -50,6 +50,7 @@ const LOOPS: SavedLoops = {
   startBar: 2,
   region: { from: 1, to: 3 },
   keyboardSound: 'strings',
+  key: { tonic: 9, mode: 'minor' },
   layers: [LAYER],
 };
 
@@ -121,6 +122,7 @@ describe('loopStore', () => {
       startBar: 0,
       region: null,
       keyboardSound: 'piano',
+      key: null,
       layers: [],
     });
   });

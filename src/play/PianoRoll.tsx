@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { inScale } from './scale.ts';
 import { Icon } from '../Icon.tsx';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { noteName } from '../shared/key.ts';
@@ -72,6 +73,8 @@ export function PianoRoll({
 }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [box, setBox] = useState<Box | null>(null);
+  /** Select is on: presses select notes as with ⇧ held, for a touch screen that has no ⇧ */
+  const [selecting, setSelecting] = useState(false);
   const drag = useRef<Drag | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -83,6 +86,8 @@ export function PianoRoll({
   if (!drag.current) rowsRef.current = rowsFor(loop.notes);
   const rows = rowsRef.current;
   const top = rows[0];
+  /** Whether a row's note, as the track plays it, is in the song's key. */
+  const inKey = (pitch: number) => inScale(pitch + 12 * layer.octave + layer.semitones, looper.key);
   // an undo elsewhere may have taken selected notes away
   const chosen = selected.filter((index) => index < loop.notes.length);
 
@@ -122,6 +127,7 @@ export function PianoRoll({
     const { tick, pitch, rect } = at(e);
     const hit = (e.target as Element).getAttribute('data-index');
     const pressed = { x: e.clientX, y: e.clientY, tick, pitch };
+    const adding = e.shiftKey || selecting;
     e.currentTarget.closest('section')?.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     if (hit !== null) {
@@ -130,7 +136,7 @@ export function PianoRoll({
       const end = rect.left + ((note.tick + note.duration) / length) * rect.width;
       const mode = !note.drum && end - e.clientX <= EDGE ? 'resize' : 'move';
       // ⇧ adds the note to the selection or takes it out; a note outside the selection becomes it
-      const moving = e.shiftKey
+      const moving = adding
         ? chosen.includes(index)
           ? chosen.filter((i) => i !== index)
           : [...chosen, index]
@@ -139,7 +145,7 @@ export function PianoRoll({
           : [index];
       setSelected(moving);
       drag.current = { ...pressed, mode, index, moving, base: loop };
-    } else if (e.shiftKey) {
+    } else if (adding) {
       drag.current = { ...pressed, mode: 'box', index: -1, moving: [], base: loop };
     } else {
       // a click on an empty spot adds a note there, and dragging on draws out its length
@@ -222,6 +228,16 @@ export function PianoRoll({
       onClose={onClose}
       tools={
         <>
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={selecting}
+            aria-label="Select notes"
+            data-tip="Select: drag a box over notes, or tap notes one by one, to move, delete or set them together. The same as holding ⇧"
+            onClick={() => setSelecting(!selecting)}
+          >
+            <Icon name="select" />
+          </button>
         <label className="roll-label roll-velocity" data-tip="How hard the selected notes are played">
           Velocity
           <input
@@ -252,7 +268,10 @@ export function PianoRoll({
       <div className="roll-body" ref={body}>
         <ol className="roll-keys" aria-hidden="true">
           {rows.map((pitch) => (
-            <li key={pitch} className={isBlack(pitch) ? 'black' : pitch % 12 === 0 ? 'c' : undefined}>
+            <li
+              key={pitch}
+              className={[isBlack(pitch) ? 'black' : pitch % 12 === 0 ? 'c' : '', inKey(pitch) ? '' : 'out'].join(' ')}
+            >
               {noteName(pitch + 12 * layer.octave)}
             </li>
           ))}
@@ -278,6 +297,8 @@ export function PianoRoll({
                 <rect key={pitch} className="black-row" x={0} y={i} width={length} height={1} />
               ) : null,
             )}
+            {/* the rows outside the song's key are dimmed: the notes of its scale stand out */}
+            {rows.map((pitch, i) => (inKey(pitch) ? null : <rect key={pitch} className="out-row" x={0} y={i} width={length} height={1} />))}
             {steps.map((tick) => (
               <line key={tick} className="step" x1={tick} x2={tick} y1={0} y2={rows.length} />
             ))}

@@ -1,4 +1,6 @@
 import type { Sound } from '../clock/sounds.ts';
+import type { Key } from '../shared/types.ts';
+import { isKey } from './scale.ts';
 import { isSound } from '../clock/sounds.ts';
 import type { Span } from './looper.ts';
 import { DEFAULT_REVERB, MAX_BPM, MAX_OCTAVE, MAX_SEMITONES, MIN_BPM } from './looper.ts';
@@ -57,6 +59,8 @@ export interface SavedLoops {
   region: Span | null;
   /** what the keyboard plays as */
   keyboardSound: Sound;
+  /** the key the song is in, which the editors show the scale of; null for none */
+  key: Key | null;
   layers: SavedLayer[];
 }
 
@@ -75,16 +79,18 @@ export const EMPTY_LOOPS: SavedLoops = {
   startBar: 0,
   region: null,
   keyboardSound: 'piano',
+  key: null,
   layers: [],
 };
 
-/** What loops saved before cuts and clips were kept lack. */
+/** What loops saved before cuts, clips and the song's key were kept lack. */
 const OLDER = {
   version: 1,
   cuts: [],
   startBar: 0,
   region: null,
   keyboardSound: 'piano',
+  key: null,
 };
 const OLDER_LAYER = {
   from: 0,
@@ -160,6 +166,7 @@ const isLoops = (value: unknown): value is SavedLoops => {
     (loops.region === null ||
       (isObject(loops.region) && whole(loops.region.from, 0) && whole(loops.region.to, loops.region.from + 1))) &&
     isSound(loops.keyboardSound) &&
+    isKey(loops.key) &&
     Array.isArray(loops.layers) &&
     loops.layers.every(isLayer)
   );
@@ -256,8 +263,8 @@ const ordered = (_: string, value: unknown) =>
     : value;
 
 /** What of a project Save keeps and an edit changes, as text to compare: its tracks, tempo and meter. */
-export const projectPrint = ({ bpm, signature, cuts, layers }: SavedLoops) =>
-  JSON.stringify({ bpm, signature, cuts, layers }, ordered);
+export const projectPrint = ({ bpm, signature, cuts, key, layers }: SavedLoops) =>
+  JSON.stringify({ bpm, signature, cuts, key, layers }, ordered);
 
 /**
  * `loops` with the song the Sheet panel once kept on its own as a track named Sheet, and that

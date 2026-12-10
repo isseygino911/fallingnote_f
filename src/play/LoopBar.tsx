@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { keyLabel, keyOf, KEYS, keyValue } from './scale.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.tsx';
 import type { Instruments } from '../clock/instruments.ts';
@@ -80,7 +81,7 @@ export function LayerName({ looper, layer }: { looper: Looper; layer: Layer }) {
   return editing ? (
     <input
       type="text"
-      aria-label="Layer name"
+      aria-label="Track name"
       defaultValue={layer.name}
       autoFocus
       onBlur={(e) => {
@@ -343,6 +344,22 @@ export function LoopControls({ looper, taken }: { looper: Looper; taken: (code: 
             ))}
           </select>
           <span className="lcd-label">Quantize</span>
+        </label>
+        <label className="lcd-cell">
+          <select
+            aria-label="Key"
+            data-tip="Key: the scale your song uses. The note editor and the piano mark its notes, so it is easy to stay in tune. It changes no note"
+            value={keyValue(looper.key)}
+            onChange={(e) => looper.setKey(keyOf(e.target.value))}
+          >
+            <option value="">Any</option>
+            {KEYS.map((key) => (
+              <option key={keyValue(key)} value={keyValue(key)}>
+                {keyLabel(key)}
+              </option>
+            ))}
+          </select>
+          <span className="lcd-label">Key</span>
         </label>
       </div>
       <div className="group clicks" role="group" aria-label="Clicks">

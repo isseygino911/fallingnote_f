@@ -3589,3 +3589,163 @@ button.step-cell[aria-pressed='true'] {
   color: var(--muted);
   font: 500 11px var(--mono);
 }
+
+/* ---------- the song's key: its scale marked in the note editor and on the keyboard ---------- */
+
+/* rows outside the key are dimmed, and their keys */
+.roll-grid .out-row {
+  fill: rgb(0 0 0 / 0.38);
+  pointer-events: none;
+}
+
+.roll-keys > li.out {
+  opacity: 0.45;
+}
+
+/* a dot on each key of the scale: low on a white key, at the foot of a black one (BLACK_KEY_HEIGHT) */
+.scale-map {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: clamp(64px, 20%, 150px);
+  pointer-events: none;
+}
+
+.scale-map > span {
+  position: absolute;
+  /* over a white key's name */
+  bottom: 30%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateX(-50%);
+}
+
+.scale-map > span.black {
+  bottom: 88%;
+}
+
+/* ---------- studio on a phone: everything in one column, and nothing wider than the screen ---------- */
+
+@media (max-width: 720px) {
+  /* the toolbar's controls flow as one wrapping row, so the small groups share a line */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .toolbar .zone.center {
+    display: contents;
+  }
+
+  .toolbar .zone.instrument {
+    order: 1;
+  }
+
+  .toolbar .zone.views {
+    order: 2;
+  }
+
+  .lcd {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+  }
+
+  /* too much for one screen: the studio is a page that scrolls, the tracks at their own height over a keyboard to play */
+  #root:has(.play-area) {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .play-area,
+  .play-column {
+    flex: none;
+  }
+
+  .play-column .tracks {
+    max-height: 70dvh;
+  }
+
+  .play-area .stage {
+    flex: none;
+    height: 240px;
+  }
+
+  /* a track's controls sit over its lane, which gets the whole width */
+  .tracks,
+  .tracks-scrollbar {
+    --head: 0px;
+  }
+
+  .track {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .track-list .lane-cell {
+    min-height: 52px;
+  }
+
+  .track-list .track-head {
+    border-right: 0;
+  }
+
+  .tracks-empty {
+    margin-left: 0;
+  }
+
+  /* the song's summary gives way to what is connected and loading */
+  .status-summary {
+    display: none;
+  }
+
+  .piano-roll > header {
+    flex-wrap: wrap;
+  }
+
+  .piano-roll .hint {
+    display: none;
+  }
+}
+
+/* opens a MIDI file as a project, under the saved ones */
+.import-midi {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+/* ---------- the keyboard's own layer of the stage: as wide as the stage, or on a phone wider, and scrolling ---------- */
+
+.stage-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.stage-keys {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 720px) {
+  .stage-scroll {
+    overflow-x: auto;
+  }
+
+  /* a white key wide enough for a fingertip */
+  .stage-keys {
+    width: calc(52 * 30px);
+  }
+
+  /* a sideways swipe scrolls the keys; a tap plays one */
+  .stage canvas {
+    touch-action: pan-x;
+  }
+}

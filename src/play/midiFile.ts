@@ -3,13 +3,25 @@ import type { Layer, SongNote } from './looper.ts';
 import type { TimeSignature } from './loops.ts';
 
 /** The General MIDI program each sound is written as. */
-const PROGRAMS: Record<Sound, number> = { piano: 0, steinway: 0, violin: 40, strings: 48, mellotron: 49, bass: 43 };
+export const PROGRAMS: Record<Sound, number> = {
+  piano: 0,
+  steinway: 0,
+  epiano: 4,
+  guitar: 25,
+  ebass: 33,
+  bass: 43,
+  violin: 40,
+  strings: 48,
+  mellotron: 49,
+  pad: 89,
+  lead: 81,
+};
 
 /** The General MIDI drum each pad is written as, in pad order: kick, snare, closed hat, open hat, clap, low tom, high tom, crash. */
-const PAD_DRUMS = [36, 38, 42, 46, 39, 45, 50, 49];
+export const PAD_DRUMS = [36, 38, 42, 46, 39, 45, 50, 49];
 
 /** MIDI's drum channel (10, from 0). */
-const DRUM_CHANNEL = 9;
+export const DRUM_CHANNEL = 9;
 /** The channels piano tracks take in turn: all but the drums'; past 15 tracks they share. */
 const CHANNELS = Array.from({ length: 16 }, (_, i) => i).filter((i) => i !== DRUM_CHANNEL);
 

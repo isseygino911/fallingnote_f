@@ -1,5 +1,7 @@
 import * as Tone from 'tone';
+import type { Key } from '../shared/types.ts';
 import type { Sound } from '../clock/sounds.ts';
+import { SOUND_LABELS } from '../clock/sounds.ts';
 import type { SavedLayer, SavedLoops } from './loopStore.ts';
 import { LOOPS_VERSION } from './loopStore.ts';
 import type { Baked, LoopNote, Meter, Quantize, Take, TimeSignature } from './loops.ts';
@@ -157,6 +159,9 @@ function writeOutRepeats(layers: SavedLayer[], barTicks: number): Omit<SavedLaye
   });
 }
 
+/** The name a new track gets: what it plays and its number, as in "Piano 1", "Violin 2", "Drums 3". */
+const trackName = (drums: boolean, sound: Sound, id: number) => `${drums ? 'Drums' : SOUND_LABELS[sound]} ${id}`;
+
 export class Looper {
   bpm = 90;
   signature: TimeSignature = '4/4';
@@ -173,6 +178,8 @@ export class Looper {
   armed: number | null = null;
   /** what the keyboard plays as; a new recording plays as it too */
   keyboardSound: Sound = 'piano';
+  /** the key the song is in; null for none */
+  key: Key | null = null;
   recording: Recording = 'off';
   layers: Layer[] = [];
   /** source bars cut from the timeline, ascending */
@@ -1050,7 +1057,7 @@ export class Looper {
     const drums = notes.length ? notes.every((note) => note.drum) : (saved?.drums ?? false);
     const layer: Layer = {
       id,
-      name: `${drums ? 'Drums' : 'Loop'} ${id}`,
+      name: trackName(drums, saved?.sound ?? 'piano', id),
       muted: false,
       solo: false,
       playing: false,
@@ -1124,7 +1131,11 @@ export class Looper {
 
   /** What a layer's notes play as. */
   setSound(id: number, sound: Sound) {
-    this.change(id, (layer) => (layer.sound = sound));
+    this.change(id, (layer) => {
+      // a track still named for its sound is named for the new one; a name the user gave stays
+      if (layer.name === trackName(layer.drums, layer.sound, layer.id)) layer.name = trackName(layer.drums, sound, layer.id);
+      layer.sound = sound;
+    });
   }
 
   /** What the keyboard plays as, and so what a new recording does. */
@@ -1153,6 +1164,12 @@ export class Looper {
     this.onChange();
   }
 
+  /** The key the song is in, for the editors and the keyboard to show its scale; null for none. It changes no note. */
+  setKey(key: Key | null) {
+    this.key = key;
+    this.onChange();
+  }
+
   /** What to keep across reloads. */
   snapshot(): SavedLoops {
     return {
@@ -1164,14 +1181,16 @@ export class Looper {
       startBar: this.startBar,
       region: this.region,
       keyboardSound: this.keyboardSound,
+      key: this.key,
       layers: this.layers.map(({ id: _, playing, ...layer }) => layer),
     };
   }
 
   /** Puts back what `snapshot` kept, every layer stopped; an older save's repeats are written out as copies. */
-  restore({ bpm, signature, quantize, cuts, startBar, region, keyboardSound, layers }: SavedLoops) {
+  restore({ bpm, signature, quantize, cuts, startBar, region, keyboardSound, key, layers }: SavedLoops) {
     this.layers = [];
     this.keyboardSound = keyboardSound;
+    this.key = key;
     this.cuts = cuts;
     this.startBar = startBar;
     this.region = region;

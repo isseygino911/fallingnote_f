@@ -8,10 +8,11 @@ import type { ChannelId } from '../clock/desk.ts';
 import { Instruments } from '../clock/instruments.ts';
 import type { Sound } from '../clock/sounds.ts';
 import { animateKeyboard } from '../player/animate.ts';
-import { FIRST_PITCH, keyLayout, pitchAt } from '../player/keyboard.ts';
+import { FIRST_PITCH, keyLayout, pitchAt, WHITE_KEY_COUNT } from '../player/keyboard.ts';
 import { BLACK_KEY_HEIGHT, drawFrame, keyboardHeight } from '../player/render.ts';
 import { longestNote } from '../player/visible.ts';
 import { noteName } from '../shared/key.ts';
+import type { Key } from '../shared/types.ts';
 import { Dampers } from './dampers.ts';
 import { PAD_COUNT, soundLabel } from './drumKits.ts';
 import { DrumPanel, isTyping } from './DrumPanel.tsx';
@@ -25,6 +26,7 @@ import { Looper } from './looper.ts';
 import { adoptOldSheet, loadLoops, saveLoops } from './loopStore.ts';
 import { Mixer } from './Mixer.tsx';
 import { ProjectBar } from './ProjectBar.tsx';
+import { inScale } from './scale.ts';
 import { SoundSelect, soundStatus } from './SoundSelect.tsx';
 import type { MidiStatus } from './midi.ts';
 import { listenToMidi } from './midi.ts';
@@ -41,6 +43,9 @@ const KEY_VELOCITY = 0.8;
 const KEEP = 3;
 
 const seconds = () => performance.now() / 1000;
+
+/** Where middle C's middle is across the 88 keys, 0–1: the 24th of the white keys. */
+const MIDDLE_C = 23.5 / WHITE_KEY_COUNT;
 
 /** The keyboard's status: a short label for the toolbar, the full sentence for its tooltip. */
 function midiStatus(status: MidiStatus): { ok: boolean; label: string; detail: string } {
@@ -139,6 +144,19 @@ function LiveCanvas({
       onPointerUp={(e) => hold(e.pointerId, null)}
       onPointerCancel={(e) => hold(e.pointerId, null)}
     />
+  );
+}
+
+/** A dot on every key of the keyboard that is a note of the song's key. */
+function ScaleMap({ scale }: { scale: Key }) {
+  return (
+    <div className="scale-map" aria-hidden="true">
+      {keyLayout(100).map((key, i) =>
+        inScale(FIRST_PITCH + i, scale) ? (
+          <span key={i} className={key.black ? 'black' : undefined} style={{ left: `${key.x + key.w / 2}%` }} />
+        ) : null,
+      )}
+    </div>
   );
 }
 
@@ -335,6 +353,13 @@ export function Playground() {
     };
   }, [soundOn]);
 
+  const keysScroll = useRef<HTMLDivElement>(null);
+  // a keyboard wider than the screen opens with middle C in the middle
+  useEffect(() => {
+    const el = keysScroll.current;
+    if (el) el.scrollLeft = el.scrollWidth * MIDDLE_C - el.clientWidth / 2;
+  }, []);
+
   const keyboard = midiStatus(midi);
   const typing = typingChoice ?? !keyboard.ok;
   /** Whether a computer key is a drum pad's just now: while the drums are open, and any key while one is being set up. */
@@ -528,8 +553,14 @@ export function Playground() {
             {sheetUsed && looper && <TrackSheet looper={looper} />}
           </div>
           <main className="stage">
-            <LiveCanvas notes={notes} onDown={pianoDown} onUp={pianoUp} />
-            {typing && <TypingMap octave={typedFrom} />}
+            {/* on a phone the keyboard is wider than the screen, so its keys can be tapped, and scrolls sideways */}
+            <div className="stage-scroll" ref={keysScroll}>
+              <div className="stage-keys">
+                <LiveCanvas notes={notes} onDown={pianoDown} onUp={pianoUp} />
+                {looper?.key && <ScaleMap scale={looper.key} />}
+                {typing && <TypingMap octave={typedFrom} />}
+              </div>
+            </div>
             {looper?.beat?.left && (
               // remounted on every beat so its pulse plays again
               <p key={`${looper.beat.bar}.${looper.beat.beat}`} className="countdown" aria-live="assertive">

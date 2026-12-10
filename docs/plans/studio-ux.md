@@ -37,18 +37,53 @@ ending with tests, typecheck and build green.
   plays it round; it is not left armed, so Record starts a new track over it.
   Drums are matched to pads by name.
 
+## Slice 4 — done 2026-12-10 (uncommitted)
+
+- **Song key.** `Looper.key` (saved with the project, `scale.ts`), picked in
+  the toolbar. The note editor dims the rows outside the scale and the
+  keyboard shows a dot on each key in it. It marks; it does not snap or change
+  notes (snapping new notes to the scale is a possible follow-up).
+
+## Slice 5 — done 2026-12-10 (uncommitted)
+
+- **Plain track names.** A new track is "Piano 1", "Violin 2", "Drums 3", not
+  "Loop 1"; a sound change renames a track that still has that name
+  (`trackName` in `looper.ts`). Existing tracks keep their names.
+- **Phone layout.** Under 720px nothing is wider than the screen: the toolbar
+  wraps, a track's header sits over a full-width lane, and the page scrolls.
+
+## Slice 6 — done 2026-12-10 (uncommitted)
+
+- **More sounds.** Electric piano, guitar, electric bass, synth pad and synth
+  lead, from smplr's General MIDI soundfonts, levelled by measuring the loudest
+  0.4 s of five notes against the existing sounds. Not done: an acoustic drum
+  kit (smplr's drum machines are all electronic; it needs samples of our own).
+
+## Slice 7 — done 2026-12-10 (uncommitted)
+
+- **Import MIDI.** Open menu → Import MIDI… reads a Standard MIDI File into a
+  project (`midiImport.ts`, `midiProject`): one track per channel of each
+  track, sound by General MIDI program, channel 10 as drum pads.
+- **Open in Studio.** More → Open in Studio on a song's falling notes hands
+  its notes to the Studio as a one-track project (`openInStudio` in
+  `Player.tsx`). Bars are counted at 120 BPM: finding the song's tempo, so its
+  bars fall on its beat, is a follow-up.
+
+## Slice 8 — done 2026-12-10 (uncommitted)
+
+- **Select mode.** A toggle in the ruler's tools and in the note editor makes
+  presses select as with ⇧ held (box-drag, tap to extend), so selecting works
+  with no modifier key. Copy, Paste and Duplicate were already buttons in the
+  section menu.
+- **A phone-sized keyboard.** Under 720px the keyboard is 30px a white key,
+  wider than the screen, opening on middle C; a swipe scrolls it and a tap plays.
+
 ## Next slices, in order
 
-4. **Song key**: a key and scale for the project; the note editor shades the
-   notes outside it and can snap to it; the on-screen keys mark it.
-5. **Narrow screens and touch**: the toolbar and panels under 720px; visible
-   buttons for what needs ⇧/⌘/⌥ today.
-6. **Plain words**: tracks named for their sound ("Piano 1"), not "Loop 1"; one
-   way to silence a track (Mute), not two.
-7. **More sounds**: a synth, a pad, electric bass, guitar, an acoustic kit.
-8. **Non-destructive quantize and swing; MIDI import and "Open in Studio" from
-   Songs; projects kept on the backend.**
-
-## Decisions (user)
-
-- 2026-12-10: arm, mute and solo stay icons with tooltips, not the letters R, M, S.
+6. **One way to silence a track**: the header has both play/stop and Mute.
+   Needs the user's say: play/stop was their decision D3 in tracks-view.md.
+8. **Non-destructive quantize and swing.** Changes what a recording keeps
+   (played timing beside the snapped one) and the save format.
+9. **Projects kept on the backend**, so clearing the browser does not lose
+   them. Needs a backend route and a decision on accounts.
+10. **An acoustic drum kit.** Needs samples of our own (smplr has none).

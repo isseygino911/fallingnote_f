@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import * as Tone from 'tone';
 import { notesToMidi } from '../shared/midi.ts';
 import type { Key, NotesFile, SongMeta } from '../shared/types.ts';
 import { audioUrl, getNotes, getSong, updateSong } from '../api/songs.ts';
@@ -9,8 +10,10 @@ import { AppNav } from '../AppNav.tsx';
 import { formatTime } from '../format.ts';
 import { KeyboardLoader } from '../loaders/Loader.tsx';
 import { Menu } from '../Menu.tsx';
-import { Link } from '../router.ts';
-import { LIBRARY_PATH, sheetPath, timeFromSearch } from '../routes.ts';
+import { loadLoops, saveLoops, saveOpenName } from '../play/loopStore.ts';
+import { midiProject } from '../play/midiImport.ts';
+import { Link, navigate } from '../router.ts';
+import { LIBRARY_PATH, PLAY_PATH, sheetPath, timeFromSearch } from '../routes.ts';
 import { SeekBar } from '../SeekBar.tsx';
 import { SongHeader } from '../SongHeader.tsx';
 import { KeyEditor } from './KeyEditor.tsx';
@@ -44,6 +47,20 @@ function downloadMidi(title: string, notes: NotesFile['notes'], offset: number) 
   link.click();
   // Safari can drop a download whose URL is revoked in the same task as the click
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * Opens the song in the Studio as a project of one track named after it, to add tracks to and
+ * change: its notes as the player plays them, `semitones` up or down. It takes the place of the
+ * project open there, so that is asked first.
+ */
+function openInStudio(title: string, notes: NotesFile['notes'], semitones: number) {
+  const project = midiProject(notesToMidi(notes, semitones), Tone.getTransport().PPQ);
+  if (!project) return;
+  if (loadLoops(localStorage).layers.length && !confirm(`Open “${title}” in the Studio? The project open there is replaced; save it first to keep it.`)) return;
+  saveLoops(localStorage, { ...project, layers: project.layers.map((layer) => ({ ...layer, name: title })) });
+  saveOpenName(localStorage, title);
+  navigate(PLAY_PATH);
 }
 
 /** Follows a song until it is made, then plays it. */
@@ -281,6 +298,9 @@ function PlayerView({ meta, song, onMeta }: ViewProps) {
             onClick={() => downloadMidi(meta.title, song.notes, transpose)}
           >
             Download MIDI
+          </button>
+          <button type="button" data-closes onClick={() => openInStudio(meta.title, song.notes, transpose)}>
+            Open in Studio
           </button>
           <ul className="legend" aria-label="Note colours">
             <li>
